@@ -1,0 +1,157 @@
+// Domain model for Valuemax: a mock of the valuemize system of record
+// (materials, parts, suppliers, products, variants, BOMs, cost tracking)
+// plus the agent's own records (mailbox, outbox, runs, recommendations).
+
+export type Material = {
+  id: string;
+  name: string;
+  category: "metal" | "polymer" | "electronics" | "other";
+  unit: "kg" | "pcs";
+  pricePerUnit: number; // EUR, current reference price
+  aliases: string[]; // names used in mails / market news
+};
+
+export type MaterialContent = { materialId: string; qty: number }; // qty in material unit per part
+
+export type Part = {
+  id: string;
+  partNumber: string;
+  name: string;
+  supplierId: string;
+  price: number; // EUR purchase price per piece
+  abcClass: "A" | "B" | "C";
+  critical: boolean; // single source / long lead time / safety relevant
+  commodity: string; // purchasing category, e.g. "copper components"
+  materials: MaterialContent[];
+  lastReviewed: string | null; // ISO date of last manual cost review
+};
+
+export type Supplier = {
+  id: string;
+  name: string;
+  country: string;
+  email: string;
+  existing: boolean; // false = candidate not yet buying from (e.g. found in earlier market research)
+  commodities: string[]; // what they can supply, used to find alternative sources
+  notes?: string;
+};
+
+export type BomLine = { partId: string; qty: number };
+
+export type Variant = {
+  id: string;
+  productId: string;
+  name: string;
+  salesPrice: number; // EUR per unit
+  annualUnits: number;
+  labourCost: number; // EUR per unit (in-house assembly)
+  overheadPct: number; // overhead on material cost, e.g. 0.08
+  bom: BomLine[];
+};
+
+export type Product = {
+  id: string;
+  name: string;
+  description: string;
+  variantIds: string[];
+};
+
+export type CostChange = {
+  id: string;
+  createdAt: string;
+  runId: string | null;
+  target: { kind: "material"; materialId: string } | { kind: "part"; partId: string };
+  oldValue: number;
+  newValue: number;
+  changePct: number;
+  source: string; // e.g. "Mail from Kupferwerk Rhein", "Web search", "Manual"
+  status: "scenario" | "applied" | "dismissed";
+};
+
+export type MailDirection = "inbound" | "outbound";
+
+export type InboxMail = {
+  id: string;
+  receivedAt: string;
+  from: string;
+  fromName: string;
+  subject: string;
+  body: string;
+  kind?: "price_notice" | "quote" | "market_news" | "supplier_offer" | "irrelevant" | "unknown";
+  processed: boolean;
+  runId?: string | null;
+  relatedEnquiryId?: string | null; // set when this mail answers an outbox enquiry
+};
+
+export type OutboxStatus = "draft" | "approved" | "sent" | "discarded";
+
+export type OutboxMail = {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  runId: string | null;
+  partId: string | null;
+  supplierId: string | null;
+  to: string;
+  toName: string;
+  subject: string;
+  body: string;
+  reasoning: string; // why the agent wants to send this
+  status: OutboxStatus;
+  sentAt?: string | null; // simulated send time (never actually delivered)
+  replyMailId?: string | null;
+};
+
+export type RecommendationType =
+  | "switch_variant"
+  | "raise_price"
+  | "discontinue"
+  | "renegotiate"
+  | "monitor";
+
+export type Recommendation = {
+  id: string;
+  createdAt: string;
+  runId: string;
+  productId: string;
+  variantId: string | null;
+  type: RecommendationType;
+  title: string;
+  reasoning: string;
+  costImpactPerYear: number; // EUR, positive = margin protected / gained
+  status: "open" | "accepted" | "rejected";
+};
+
+export type StepKey = "detect" | "map" | "assess" | "decide" | "follow_up";
+
+export type RunStep = {
+  key: StepKey;
+  status: "pending" | "running" | "done" | "skipped" | "error";
+  summary: string;
+  data?: unknown;
+  startedAt?: string;
+  finishedAt?: string;
+};
+
+export type RunTrigger =
+  | { kind: "mail"; mailId: string }
+  | { kind: "manual"; productId: string }
+  | { kind: "web"; query: string };
+
+export type AgentRun = {
+  id: string;
+  createdAt: string;
+  finishedAt?: string;
+  trigger: RunTrigger;
+  mode: "claude" | "rules"; // rules = no API key configured, deterministic fallback
+  status: "running" | "done" | "error";
+  error?: string;
+  steps: RunStep[];
+};
+
+export type DetectedChange = {
+  target: { kind: "material"; materialId: string } | { kind: "part"; partId: string };
+  label: string;
+  changePct: number; // +0.08 = +8 %
+  evidence: string;
+};

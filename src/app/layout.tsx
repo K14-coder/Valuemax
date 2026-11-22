@@ -1,0 +1,64 @@
+import type { Metadata } from "next";
+import { Geist, Geist_Mono } from "next/font/google";
+import { Nav } from "@/components/nav";
+import { hasClaude, MODEL } from "@/lib/agent/llm";
+import { db, storageKind } from "@/lib/store";
+import "./globals.css";
+
+const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
+const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
+
+export const metadata: Metadata = {
+  title: "Valuemax – AI cost agent",
+  description: "AI cost agent on the valuemize MCP: detect price signals, map them to BOMs, recalculate, recommend, follow up.",
+};
+
+export const dynamic = "force-dynamic";
+// agent runs continue in the background after the response (next/server `after`)
+export const maxDuration = 300;
+
+export default async function RootLayout({ children }: LayoutProps<"/">) {
+  const [inbox, outbox, recs] = await Promise.all([db.all("inbox"), db.all("outbox"), db.all("recommendations")]);
+  const counts = {
+    "/inbox": inbox.filter((m) => !m.processed).length,
+    "/outbox": outbox.filter((m) => m.status === "draft").length,
+    "/recommendations": recs.filter((r) => r.status === "open").length,
+  };
+  const claude = hasClaude();
+  return (
+    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
+      <body className="min-h-full">
+        <div className="flex min-h-screen flex-col md:flex-row">
+          <aside className="bg-charcoal px-4 py-4 text-white md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:py-6">
+            <div className="mb-4 flex items-center gap-2 px-2 md:mb-8">
+              <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand text-sm font-bold">V</span>
+              <div>
+                <div className="text-sm font-semibold leading-tight">Valuemax</div>
+                <div className="text-[11px] text-white/50">AI cost agent</div>
+              </div>
+            </div>
+            <Nav counts={counts} />
+            <div className="mt-6 hidden space-y-2 px-2 text-[11px] text-white/50 md:block">
+              <div>
+                Agent:{" "}
+                <span className={claude ? "text-emerald-300" : "text-amber-300"}>{claude ? MODEL : "rule-based (no API key)"}</span>
+              </div>
+              <div>
+                Storage: <span className={storageKind === "redis" ? "text-emerald-300" : "text-amber-300"}>{storageKind === "redis" ? "Redis" : "in-memory"}</span>
+              </div>
+              <div>E-mail: outbox only, nothing is sent</div>
+            </div>
+          </aside>
+          <main className="min-w-0 flex-1 px-4 py-6 md:px-10 md:py-8">
+            {!claude && (
+              <div className="mb-6 rounded-lg border border-warn/30 bg-warn-soft px-4 py-2.5 text-sm text-warn">
+                No <code className="font-mono">ANTHROPIC_API_KEY</code> configured: the agent runs its rule-based fallback. Add the key to switch to Claude.
+              </div>
+            )}
+            {children}
+          </main>
+        </div>
+      </body>
+    </html>
+  );
+}

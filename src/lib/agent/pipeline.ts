@@ -1,0 +1,279 @@
+import "server-only";
+import { annualPartVolume, assess, type Assessment, eur, pct } from "../costing";
+import { simulatedMarket } from "../seed";
+import { db, newId, nowIso } from "../store";
+import type { AgentRun, DetectedChange, OutboxMail, Recommendation, RunStep, RunTrigger, StepKey } from "../types";
+import { catalogForPrompt, loadWorld, recordCostChanges } from "../valuemize";
+import {
+  claudeDecide,
+  claudeDetect,
+  claudeMarketCheck,
+  claudeSupplierResearch,
+  describeClaudeError,
+  hasClaude,
+} from "./llm";
+import { rulesDecide, rulesDetect, rulesEnquiries, rulesFollowUp } from "./rules";
+import type { DecideResult, DetectResult, EnquiryDraft } from "./schemas";
+
+// The five-step workflow from the design: Detect -> Map -> Assess -> Decide -> Follow up.
+// The control flow is plain code; Claude is called inside individual steps.
+
+const STEP_KEYS: StepKey[] = ["detect", "map", "assess", "decide", "follow_up"];
+
+export async function createRun(trigger: RunTrigger): Promise<AgentRun> {
+  const run: AgentRun = {
+    id: newId("run"),
+    createdAt: nowIso(),
+    trigger,
+    mode: hasClaude() ? "claude" : "rules",
+    status: "running",
+    steps: STEP_KEYS.map((key) => ({ key, status: "pending", summary: "" })),
+  };
+  await db.put("runs", run);
+  return run;
+}
+
+class RunCtx {
+  constructor(public run: AgentRun) {}
+  private async save() {
+    await db.put("runs", this.run);
+  }
+  async step<T>(key: StepKey, fn: () => Promise<{ summary: string; data?: unknown; value: T }>): Promise<T> {
+    const s = this.run.steps.find((x) => x.key === key)!;
+    s.status = "running";
+    s.startedAt = nowIso();
+    await this.save();
+    try {
+      const r = await fn();
+      Object.assign(s, { status: "done", summary: r.summary, data: r.data, finishedAt: nowIso() } satisfies Partial<RunStep>);
+      await this.save();
+      return r.value;
+    } catch (e) {
+      Object.assign(s, { status: "error", summary: describeClaudeError(e), finishedAt: nowIso() } satisfies Partial<RunStep>);
+      await this.save();
+      throw e;
+    }
+  }
+  async skip(keys: StepKey[], summary: string) {
+    for (const k of keys) {
+      const s = this.run.steps.find((x) => x.key === k)!;
+      if (s.status === "pending") Object.assign(s, { status: "skipped", summary });
+    }
+    await this.save();
+  }
+  async finish(error?: unknown) {
+    this.run.status = error ? "error" : "done";
+    if (error) this.run.error = describeClaudeError(error);
+    this.run.finishedAt = nowIso();
+    await this.save();
+  }
+}
+
+export async function executeRun(runId: string) {
+  const run = await db.get("runs", runId);
+  if (!run) return;
+  const ctx = new RunCtx(run);
+  try {
+    if (run.trigger.kind === "mail") await mailFlow(ctx, run.trigger.mailId);
+    else if (run.trigger.kind === "manual") await manualFlow(ctx, run.trigger.productId);
+    await ctx.finish();
+  } catch (e) {
+    console.error("[valuemax] run failed", runId, e);
+    await ctx.skip(STEP_KEYS, "Not reached because an earlier step failed.");
+    await ctx.finish(e);
+  }
+}
+
+async function mailFlow(ctx: RunCtx, mailId: string) {
+  const mail = await db.get("inbox", mailId);
+  if (!mail) throw new Error(`Mail ${mailId} not found`);
+  const claude = ctx.run.mode === "claude";
+
+  const detected = await ctx.step<DetectResult>("detect", async () => {
+    const result = claude
+      ? await claudeDetect(mail, await catalogForPrompt())
+      : rulesDetect(mail, await db.all("materials"), await db.all("parts"));
+    await db.put("inbox", { ...mail, kind: result.kind, processed: true, runId: ctx.run.id });
+    return { summary: `${labelKind(result.kind)}: ${result.summary}`, data: result, value: result };
+  });
+
+  if (detected.offer) {
+    await ctx.skip(["map", "assess", "decide"], "Not needed: this mail is a supplier offer.");
+    await followUpOffer(ctx, mail.id, mail.from, mail.fromName, detected.offer);
+    return;
+  }
+  if (!detected.relevant || detected.changes.length === 0) {
+    await ctx.skip(["map", "assess", "decide", "follow_up"], "No cost-relevant signal, nothing to do.");
+    return;
+  }
+  await impactFlow(ctx, detected.changes, `${mail.fromName}: ${detected.summary}`, `Mail from ${mail.fromName}`);
+}
+
+async function manualFlow(ctx: RunCtx, productId: string) {
+  const product = await db.get("products", productId);
+  if (!product) throw new Error(`Product ${productId} not found`);
+  const w = await loadWorld();
+  const matIds = new Set<string>();
+  for (const v of w.variants.filter((x) => x.productId === productId))
+    for (const l of v.bom) for (const m of w.parts.get(l.partId)?.materials ?? []) matIds.add(m.materialId);
+  const mats = [...matIds].map((id) => w.materials.get(id)!).filter(Boolean);
+
+  const changes = await ctx.step<DetectedChange[]>("detect", async () => {
+    let found: DetectedChange[];
+    let how: string;
+    if (ctx.run.mode === "claude") {
+      found = await claudeMarketCheck(mats);
+      how = "web search";
+    } else {
+      found = mats
+        .map((m) => ({ m, p: (simulatedMarket[m.id] ?? m.pricePerUnit) / m.pricePerUnit - 1 }))
+        .filter(({ p }) => Math.abs(p) >= 0.02)
+        .map(({ m, p }) => ({
+          target: { kind: "material" as const, materialId: m.id },
+          label: m.name,
+          changePct: p,
+          evidence: `Simulated market feed: ${eur(simulatedMarket[m.id], 2)}/${m.unit} vs reference ${eur(m.pricePerUnit, 2)}/${m.unit}`,
+        }));
+      how = "simulated market feed (no API key)";
+    }
+    return {
+      summary: `Checked ${mats.length} materials in ${product.name} via ${how}; ${found.length} moved by 2 % or more${found.length ? `: ${found.map((c) => `${c.label} ${pct(c.changePct)}`).join(", ")}` : ""}.`,
+      data: { kind: "market_check", productId, checked: mats.map((m) => m.name), changes: found },
+      value: found,
+    };
+  });
+  if (!changes.length) {
+    await ctx.skip(["map", "assess", "decide", "follow_up"], "Market prices within 2 % of reference, nothing to do.");
+    return;
+  }
+  await impactFlow(ctx, changes, `Manual market check for ${product.name}`, "Manual market check", productId);
+}
+
+async function impactFlow(ctx: RunCtx, changes: DetectedChange[], context: string, source: string, onlyProductId?: string) {
+  const w = await loadWorld();
+  const scoped = onlyProductId ? { ...w, variants: w.variants.filter((v) => v.productId === onlyProductId) } : w;
+
+  const assessment0 = assess(changes, scoped);
+  await ctx.step("map", async () => {
+    const usedIn = (partId: string) => scoped.variants.filter((v) => v.bom.some((l) => l.partId === partId)).map((v) => v.name);
+    const parts = assessment0.parts.map((p) => ({ partId: p.partId, partNumber: p.partNumber, name: p.name, abcClass: p.abcClass, critical: p.critical, usedIn: usedIn(p.partId) }));
+    const variants = new Set(parts.flatMap((p) => p.usedIn));
+    return {
+      summary: `${parts.length} part(s) in ${variants.size} variant(s) affected${parts.filter((p) => p.abcClass === "C").length ? `, incl. ${parts.filter((p) => p.abcClass === "C").length} long-tail C-parts` : ""}.`,
+      data: { parts },
+      value: null,
+    };
+  });
+
+  const assessment = await ctx.step<Assessment>("assess", async () => {
+    const records = await recordCostChanges(changes, source, ctx.run.id);
+    const worst = [...assessment0.variants].sort((a, b) => b.deltaPerYear - a.deltaPerYear)[0];
+    return {
+      summary: `Recalculated ${assessment0.variants.length} variant(s): ${eur(assessment0.totalAnnualImpact)} per year${worst ? `; largest hit ${worst.name} ${eur(worst.deltaPerUnit, 2)}/unit` : ""}. ${records.length} cost change(s) recorded as scenario.`,
+      data: { assessment: assessment0, costChangeIds: records.map((r) => r.id) },
+      value: assessment0,
+    };
+  });
+
+  const drafts = await ctx.step<number>("decide", async () => {
+    const decision: DecideResult =
+      ctx.run.mode === "claude" ? await claudeDecide(assessment, context, w.parts) : rulesDecide(assessment, w.parts);
+    const recs: Recommendation[] = decision.recommendations
+      .filter((r) => r.productId)
+      .map((r) => ({ ...r, id: newId("rec"), createdAt: nowIso(), runId: ctx.run.id, status: "open" }));
+    if (recs.length) await db.put("recommendations", ...recs);
+
+    const suppliers = await db.all("suppliers");
+    const vol = annualPartVolume(w);
+    const outbox: OutboxMail[] = [];
+    for (const cp of decision.criticalParts) {
+      const part = w.parts.get(cp.partId);
+      if (!part) continue;
+      const impact = assessment.parts.find((p) => p.partId === part.id);
+      const current = suppliers.find((s) => s.id === part.supplierId) ?? null;
+      let enquiries: EnquiryDraft[];
+      if (ctx.run.mode === "claude") {
+        enquiries = await claudeSupplierResearch({
+          part, currentSupplier: current, knownSuppliers: suppliers,
+          annualVolume: vol.get(part.id) ?? 0, changePct: impact?.changePct ?? 0, reason: cp.reason,
+        });
+      } else {
+        // alternative sources: suppliers covering the same purchasing category,
+        // candidates first (new competition), then other existing suppliers
+        const alternatives = suppliers
+          .filter((s) => s.id !== part.supplierId && s.commodities.includes(part.commodity))
+          .sort((a, b) => Number(a.existing) - Number(b.existing));
+        enquiries = current ? rulesEnquiries(part, current, alternatives, vol.get(part.id) ?? 0, impact?.changePct ?? 0) : [];
+      }
+      for (const e of enquiries)
+        outbox.push({
+          id: newId("out"), createdAt: nowIso(), updatedAt: nowIso(), runId: ctx.run.id, partId: part.id,
+          supplierId: e.supplierId, to: e.email, toName: e.supplierName, subject: e.subject, body: e.body,
+          reasoning: `${e.newSupplier ? "New supplier candidate. " : ""}${e.reasoning}`, status: "draft",
+        });
+    }
+    if (outbox.length) await db.put("outbox", ...outbox);
+    return {
+      summary: `${decision.summary} → ${recs.length} recommendation(s) for the cost manager, ${outbox.length} enquiry draft(s) in the outbox awaiting approval.`,
+      data: { summary: decision.summary, recommendationIds: recs.map((r) => r.id), outboxIds: outbox.map((o) => o.id), criticalParts: decision.criticalParts },
+      value: outbox.length,
+    };
+  });
+
+  await ctx.skip(
+    ["follow_up"],
+    drafts
+      ? `Waiting for supplier replies. Approve the ${drafts} draft(s) in the outbox; replies landing in the mailbox are compared automatically.`
+      : "No supplier enquiries needed.",
+  );
+}
+
+async function followUpOffer(
+  ctx: RunCtx,
+  mailId: string,
+  fromEmail: string,
+  fromName: string,
+  offer: { partId: string; unitPrice: number; leadTimeWeeks: number | null },
+) {
+  await ctx.step("follow_up", async () => {
+    const [part, suppliers, outbox] = await Promise.all([db.get("parts", offer.partId), db.all("suppliers"), db.all("outbox")]);
+    if (!part) throw new Error("Offered part not found");
+    const supplier = suppliers.find((s) => s.email.toLowerCase() === fromEmail.toLowerCase()) ?? null;
+    await db.put("offers", {
+      id: newId("off"), createdAt: nowIso(), partId: part.id, supplierId: supplier?.id ?? null,
+      supplierName: supplier?.name ?? fromName, unitPrice: offer.unitPrice, leadTimeWeeks: offer.leadTimeWeeks, mailId,
+    });
+    // link the reply to the enquiry it answers
+    const enquiry = outbox.find((o) => o.partId === part.id && o.to.toLowerCase() === fromEmail.toLowerCase() && o.status === "sent");
+    if (enquiry) await db.put("outbox", { ...enquiry, replyMailId: mailId, updatedAt: nowIso() });
+    const m = await db.get("inbox", mailId);
+    if (m && enquiry) await db.put("inbox", { ...m, relatedEnquiryId: enquiry.id });
+
+    const offers = (await db.all("offers")).filter((o) => o.partId === part.id);
+    const w = await loadWorld();
+    const vol = annualPartVolume(w).get(part.id) ?? 0;
+    const cmp = rulesFollowUp(`${part.partNumber} ${part.name}`, part.price, offers, vol);
+    if (cmp.best && cmp.saving > 1000) {
+      const variant = w.variants.find((v) => v.bom.some((l) => l.partId === part.id));
+      await db.put("recommendations", {
+        id: newId("rec"), createdAt: nowIso(), runId: ctx.run.id, productId: variant?.productId ?? "", variantId: null,
+        type: "renegotiate",
+        title: `Use offer from ${cmp.best.supplierName} for ${part.partNumber}`,
+        reasoning: cmp.summary,
+        costImpactPerYear: Math.round(cmp.saving),
+        status: "open",
+      });
+    }
+    return {
+      summary: cmp.summary,
+      data: { partId: part.id, currentPrice: part.price, annualVolume: vol, offers, enquiryId: enquiry?.id ?? null },
+      value: null,
+    };
+  });
+}
+
+function labelKind(k: string) {
+  return (
+    { price_notice: "Price notice", quote: "Quote", market_news: "Market news", supplier_offer: "Supplier offer", irrelevant: "Not relevant", unknown: "Unknown" } as Record<string, string>
+  )[k] ?? k;
+}
