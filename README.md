@@ -109,12 +109,3 @@ npm run build
 | Password (`APP_PASSWORD`) | Set for production |
 | Claude (`ANTHROPIC_API_KEY`) | Not set yet: the agent runs its rule-based fallback |
 | MCP token (`MCP_TOKEN`) | Not set yet: `/api/mcp` is open |
-
-## Setting up a new deployment from scratch
-
-Only needed to create a second, separate deployment; the one above is already set up.
-
-1. Import the GitHub repo in Vercel (framework preset: Next.js).
-2. Add **Redis** (by Redis, free 30 MB plan, no card) from the Vercel Marketplace (Storage tab) and connect it to the project; it sets `REDIS_URL`. **Upstash for Redis** also works (`KV_REST_API_URL` / `KV_REST_API_TOKEN`) but needs a card on Vercel. Without either, data is kept in memory, which is not shared between serverless instances, so runs may appear to vanish.
-3. Add `ANTHROPIC_API_KEY`, `APP_PASSWORD` and optionally `MCP_TOKEN` under Settings → Environment Variables, then redeploy.
-4. Web search for supplier research and market checks must be enabled for your organisation in the Claude Console.
