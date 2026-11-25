@@ -1,5 +1,6 @@
 import "server-only";
 import { Redis } from "@upstash/redis";
+import { createClient } from "redis";
 import * as seed from "./seed";
 import type {
   AgentRun,
@@ -14,9 +15,10 @@ import type {
   Variant,
 } from "./types";
 
-// A tiny document store. On Vercel it uses Upstash Redis (one hash per
-// collection) when the Redis integration's env vars are present; locally,
-// or without Redis, it falls back to process memory (resets on restart).
+// A tiny document store, one Redis hash per collection. Backends, in order:
+// - REDIS_URL: any Redis over TCP (e.g. the "Redis" Vercel Marketplace integration),
+// - KV_REST_API_* / UPSTASH_REDIS_REST_*: Upstash over REST,
+// - otherwise process memory (resets on restart, not shared between instances).
 
 export type Offer = {
   id: string;
@@ -89,6 +91,50 @@ class RedisBackend implements Backend {
   }
 }
 
+type TcpClient = ReturnType<typeof createClient>;
+const gTcp = globalThis as unknown as { __valuemaxTcp?: Promise<TcpClient> };
+
+class TcpRedisBackend implements Backend {
+  constructor(private url: string) {}
+  // One connection per server instance, reused across requests.
+  private client() {
+    gTcp.__valuemaxTcp ??= (async () => {
+      const c = createClient({ url: this.url, socket: { connectTimeout: 5000 } });
+      c.on("error", (e) => console.error("[valuemax] redis error", e));
+      await c.connect();
+      return c;
+    })().catch((e) => {
+      gTcp.__valuemaxTcp = undefined;
+      throw e;
+    });
+    return gTcp.__valuemaxTcp;
+  }
+  async getAll(col: string) {
+    const raw = await (await this.client()).hGetAll(PREFIX + col);
+    return Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, JSON.parse(v)]));
+  }
+  async get(col: string, id: string) {
+    const v = await (await this.client()).hGet(PREFIX + col, id);
+    return v == null ? null : JSON.parse(v);
+  }
+  async put(col: string, entries: Record<string, unknown>) {
+    const flat = Object.fromEntries(Object.entries(entries).map(([k, v]) => [k, JSON.stringify(v)]));
+    if (Object.keys(flat).length) await (await this.client()).hSet(PREFIX + col, flat);
+  }
+  async del(col: string, id: string) {
+    await (await this.client()).hDel(PREFIX + col, id);
+  }
+  async clear(cols: string[]) {
+    if (cols.length) await (await this.client()).del(cols.map((c) => PREFIX + c));
+  }
+  async getMeta(key: string) {
+    return (await (await this.client()).get(PREFIX + "meta:" + key)) ?? null;
+  }
+  async setMeta(key: string, value: string) {
+    await (await this.client()).set(PREFIX + "meta:" + key, value);
+  }
+}
+
 type MemState = { data: Map<string, Map<string, unknown>>; meta: Map<string, string> };
 const g = globalThis as unknown as { __valuemaxMem?: MemState };
 
@@ -127,9 +173,15 @@ class MemoryBackend implements Backend {
   }
 }
 
-const redis = redisFromEnv();
-const backend: Backend = redis ? new RedisBackend(redis) : new MemoryBackend();
-export const storageKind: "redis" | "memory" = redis ? "redis" : "memory";
+// Ignore placeholders such as "database_provisioning_in_progress".
+const redisUrl = /^rediss?:\/\//.test(process.env.REDIS_URL ?? "") ? process.env.REDIS_URL! : null;
+const upstash = redisUrl ? null : redisFromEnv();
+const backend: Backend = redisUrl
+  ? new TcpRedisBackend(redisUrl)
+  : upstash
+    ? new RedisBackend(upstash)
+    : new MemoryBackend();
+export const storageKind: "redis" | "memory" = redisUrl || upstash ? "redis" : "memory";
 
 const ALL: CollectionName[] = [
   "materials", "parts", "suppliers", "products", "variants", "costChanges",
