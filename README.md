@@ -4,6 +4,20 @@ A working prototype of the **AI cost agent on the valuemize MCP**: it reads the 
 
 **No e-mail ever leaves the platform.** Supplier enquiries go to an in-app **outbox**, where the cost manager edits, approves ("mark sent") or discards them. Supplier replies can be simulated to exercise the follow-up step.
 
+**Live demo:** https://valuemax-five.vercel.app (password protected: ask the project owner for the password; any username works).
+
+## Try it in five minutes
+
+1. **Mailbox** → open "Price adjustment for copper components" → **Run agent on this mail**.
+2. Watch the run: Detect → Map → Assess → Decide, with the cost impact per variant.
+3. **Recommendations** → accept or reject what the agent suggests.
+4. **Outbox** → edit a supplier enquiry, **Approve & mark sent**, then **Simulate supplier reply**.
+5. Back in the **Mailbox**, run the agent on the reply: the follow-up step compares the offers.
+6. **Products** → open a product → **Check market prices** triggers the agent without a mail.
+7. **Cost tracking** → apply a recorded price change to the master data.
+
+**Reset demo data** on the dashboard puts everything back to the original sample data. The live demo is shared, so let the team know before you reset it.
+
 ## The workflow
 
 | Step | What happens | Where |
@@ -14,35 +28,82 @@ A working prototype of the **AI cost agent on the valuemize MCP**: it reads the 
 | 4 Decide | Recommend raise price / switch variant / discontinue / renegotiate; pick critical parts and draft enquiries (Claude can research new suppliers with web search) | `claudeDecide`, `claudeSupplierResearch` |
 | 5 Follow up | When a supplier reply arrives, store the offer and compare all offers for that part | `src/lib/agent/pipeline.ts` |
 
-Triggers: a mail in the mailbox, "Process new mails", or a manual market check for a product (Claude uses web search; without a key a simulated market feed is used).
+Triggers: a mail in the mailbox ("Run agent on this mail", or "Process N new" for all unprocessed mails), or a manual market check for a product (Claude uses web search; without a key a simulated market feed is used).
 
-The control flow is plain code (`pipeline.ts`); Claude (`claude-opus-5-5`) is called inside individual steps with structured outputs. Without `ANTHROPIC_API_KEY` every step runs a deterministic rule-based fallback (`rules.ts`), so the whole app works offline.
+The control flow is plain code (`pipeline.ts`); Claude (`claude-opus-5-5`) is called inside individual steps with structured outputs. Without `ANTHROPIC_API_KEY` every step runs a deterministic rule-based fallback (`rules.ts`), so the whole app works offline. The banner at the top of the app shows which mode is active.
 
 ## valuemize (mock) and the MCP server
 
-valuemize is the system of record. Here it is mocked with illustrative data (`src/lib/seed.ts`: two products, five variants, 63 parts, 20 suppliers) behind a service layer (`src/lib/valuemize.ts`). The same functions are exposed over MCP at **`/api/mcp`** (Streamable HTTP): `list_products`, `get_product`, `get_bom`, `search_parts`, `get_part`, `list_materials`, `list_suppliers`, `recalculate`, `record_cost_change`, `get_cost_changes`. To connect the real valuemize, replace the service layer.
+valuemize is the system of record. Here it is mocked with illustrative, made-up data (`src/lib/seed.ts`: two products, five variants, 63 parts, 20 suppliers; supplier addresses use reserved `.example` domains) behind a service layer (`src/lib/valuemize.ts`). The same functions are exposed over MCP at **`/api/mcp`** (Streamable HTTP): `list_products`, `get_product`, `get_bom`, `search_parts`, `get_part`, `list_materials`, `list_suppliers`, `recalculate`, `record_cost_change`, `get_cost_changes`. When `MCP_TOKEN` is set, clients must send `Authorization: Bearer <token>`. To connect the real valuemize, replace the service layer.
+
+## Project layout
+
+```
+src/
+  app/                 Next.js pages (dashboard, inbox, outbox, runs, recommendations,
+                       products, costs, mcp) and server actions (actions.ts)
+  app/api/mcp/         MCP server
+  components/          shared UI
+  lib/
+    agent/pipeline.ts  the five-step workflow
+    agent/llm.ts       Claude calls (structured outputs, web search)
+    agent/rules.ts     rule-based fallback for every step
+    agent/schemas.ts   zod schemas for Claude's outputs
+    costing.ts         cost engine (unit cost, margin, impact)
+    valuemize.ts       mock valuemize service layer
+    seed.ts            demo data
+    store.ts           storage (Redis or in-memory)
+  proxy.ts             password gate (APP_PASSWORD)
+tests/                 rule and cost-engine tests
+```
+
+## Run locally
+
+Needs Node.js 20.9 or newer.
+
+```bash
+git clone https://github.com/K14-coder/Valuemax.git
+cd Valuemax
+npm install
+cp .env.example .env.local   # optionally add your own ANTHROPIC_API_KEY
+npm run dev                  # http://localhost:3000
+```
+
+Locally the app stores data in memory (it resets when you restart the dev server), so you can experiment freely. Do not copy the production `REDIS_URL` into `.env.local`: your local runs would then change the shared live demo.
+
+Before pushing:
+
+```bash
+npm test        # rule and cost-engine tests
+npm run lint
+npm run build
+```
+
+## Making changes
+
+- Work on a branch and open a pull request. Vercel builds every branch and posts a preview URL on the pull request.
+- Merging to `main` deploys to production automatically. If a build fails, the previous version stays live.
+- Secrets (`ANTHROPIC_API_KEY`, `APP_PASSWORD`, `MCP_TOKEN`, `REDIS_URL`) live only in the Vercel project settings, never in the repo.
 
 ## Safety
 
 - Mail and web content are treated as untrusted data in every prompt; the Detect step has no tools.
 - The only tool that "writes" outward is `draft_enquiry`, which only creates outbox drafts. A human approves each one, and approval never sends anything.
 - Cost changes are recorded as scenarios; the cost manager applies them to master data on the Cost tracking page.
-- Set `APP_PASSWORD` before sharing a deployment so strangers cannot trigger paid Claude runs. Set `MCP_TOKEN` to protect the MCP endpoint.
+- `APP_PASSWORD` keeps strangers from triggering paid Claude runs. `MCP_TOKEN` protects the MCP endpoint, which the password does not cover.
 
-## Run locally
+## Known limitations
 
-```bash
-npm install
-cp .env.example .env.local   # optionally add ANTHROPIC_API_KEY
-npm run dev
-npm test                     # rule and cost-engine tests
-```
+- The Claude path has not been run end to end yet; until `ANTHROPIC_API_KEY` is set, the live demo uses the rule-based fallback.
+- The free Redis plan has no persistence: if the database restarts, the app reseeds the demo data.
+- Several runs flagging the same part can create duplicate outbox drafts.
+- In rule-based mode, enquiry text says "announced price change" even when the trigger was a market check.
 
-## Deploy on Vercel
+## Deploy on Vercel (new setup)
+
+The existing project is already set up; these steps are only for a fresh deployment.
 
 1. Import the GitHub repo in Vercel (framework preset: Next.js).
-2. Add **Redis** (by Redis, free 30 MB plan, no card) from the Vercel Marketplace (Storage tab) and connect it to the project; it sets `REDIS_URL`. **Upstash for Redis** also works (`KV_REST_API_URL` / `KV_REST_API_TOKEN`) but needs a card on Vercel. Without either, the deployment falls back to in-memory storage, which is not shared between serverless instances, so runs may appear to vanish. The free Redis plan has no persistence: if the database restarts, the app reseeds the demo data.
+2. Add **Redis** (by Redis, free 30 MB plan, no card) from the Vercel Marketplace (Storage tab) and connect it to the project; it sets `REDIS_URL`. **Upstash for Redis** also works (`KV_REST_API_URL` / `KV_REST_API_TOKEN`) but needs a card on Vercel. Without either, the deployment falls back to in-memory storage, which is not shared between serverless instances, so runs may appear to vanish.
 3. Add `ANTHROPIC_API_KEY`, `APP_PASSWORD` and optionally `MCP_TOKEN` under Settings → Environment Variables, then redeploy.
 4. Web search for supplier research and market checks must be enabled for your organisation in the Claude Console.
-
-The Vercel project is linked to this repo: every push to `main` deploys to production, and every other branch gets its own preview URL.
