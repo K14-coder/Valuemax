@@ -81,8 +81,9 @@ npm run build
 
 ## Making changes
 
-- Work on a branch and open a pull request. Vercel builds every branch and posts a preview URL on the pull request.
+- Work on a branch and open a pull request; run the checks above before asking for review.
 - Merging to `main` deploys to production automatically. If a build fails, the previous version stays live.
+- The Vercel project is on the Hobby plan. For a private repo, Vercel only deploys commits authored by the project owner, so pushes from other team members do not get preview URLs, and the owner should do the merge (a merge commit, not a squash, so the owner is the author). Moving the project to a Vercel Pro team lifts this.
 - Secrets (`ANTHROPIC_API_KEY`, `APP_PASSWORD`, `MCP_TOKEN`, `REDIS_URL`) live only in the Vercel project settings, never in the repo.
 
 ## Safety
