@@ -4,7 +4,7 @@ A working prototype of the **AI cost agent on the valuemize MCP**: it reads the 
 
 **No e-mail ever leaves the platform.** Supplier enquiries go to an in-app **outbox**, where the cost manager edits, approves ("mark sent") or discards them. Supplier replies can be simulated to exercise the follow-up step.
 
-**Live demo:** https://valuemax-five.vercel.app (password protected: ask the project owner for the password; any username works).
+**Live demo:** https://valuemax-five.vercel.app (public, no password).
 
 ## Try it in five minutes
 
@@ -53,7 +53,7 @@ src/
     valuemize.ts       mock valuemize service layer
     seed.ts            demo data
     store.ts           storage (Redis or in-memory)
-  proxy.ts             password gate (APP_PASSWORD)
+  proxy.ts             optional password gate (APP_PASSWORD)
 tests/                 rule and cost-engine tests
 ```
 
@@ -91,7 +91,7 @@ npm run build
 - Mail and web content are treated as untrusted data in every prompt; the Detect step has no tools.
 - The only tool that "writes" outward is `draft_enquiry`, which only creates outbox drafts. A human approves each one, and approval never sends anything.
 - Cost changes are recorded as scenarios; the cost manager applies them to master data on the Cost tracking page.
-- `APP_PASSWORD` keeps strangers from triggering paid Claude runs. `MCP_TOKEN` protects the MCP endpoint, which the password does not cover.
+- The app has an optional password gate: set `APP_PASSWORD` to require it. The live demo is public for now; set a password before adding `ANTHROPIC_API_KEY`, or anyone with the link can trigger paid Claude runs. `MCP_TOKEN` protects the MCP endpoint, which the password does not cover.
 
 ## Known limitations
 
@@ -106,6 +106,6 @@ npm run build
 |---|---|
 | Hosting | Vercel project `valuemax`, deploys automatically from `main` |
 | Storage | Redis (free plan), connected |
-| Password (`APP_PASSWORD`) | Set for production |
+| Password (`APP_PASSWORD`) | Off: the site is public |
 | Claude (`ANTHROPIC_API_KEY`) | Not set yet: the agent runs its rule-based fallback |
 | MCP token (`MCP_TOKEN`) | Not set yet: `/api/mcp` is open |
