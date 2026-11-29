@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import { Logo } from "@/components/logo";
 import { Nav } from "@/components/nav";
 import { budgetStatus } from "@/lib/agent/budget";
 import { hasClaude, MODEL } from "@/lib/agent/llm";
@@ -29,7 +30,15 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     </html>
   );
   // signed-out visitors only ever see the login page (the proxy redirects everything else)
-  if (authEnabled() && !session) return html(<main className="mx-auto max-w-xl px-4 py-10">{children}</main>);
+  if (authEnabled() && !session)
+    return html(
+      <main className="mx-auto max-w-xl px-4 py-10">
+        <div className="mb-8">
+          <Logo subtitle="AI cost agent" />
+        </div>
+        {children}
+      </main>,
+    );
 
   const [inbox, outbox, recs, mailbox, budget, parts, offers] = await Promise.all([
     db.all("inbox"),
@@ -52,12 +61,8 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   return html(
         <div className="flex min-h-screen flex-col md:flex-row">
           <aside className="bg-charcoal px-4 py-4 text-white md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:py-6">
-            <div className="mb-4 flex items-center gap-2 px-2 md:mb-8">
-              <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand text-sm font-bold">V</span>
-              <div>
-                <div className="text-sm font-semibold leading-tight">Valuemax</div>
-                <div className="text-[11px] text-white/50">AI cost agent</div>
-              </div>
+            <div className="mb-4 px-2 md:mb-8">
+              <Logo dark subtitle="AI cost agent" />
             </div>
             <Nav counts={counts} />
             <div className="mt-6 hidden space-y-2 px-2 text-[11px] text-white/50 md:block">

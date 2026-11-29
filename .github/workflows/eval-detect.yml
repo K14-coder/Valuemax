@@ -1,0 +1,24 @@
+# Runs the Detect step on the labelled test set (src/lib/eval/detect-set.ts) against the live app
+# and prints the scores. Costs real Claude usage (about USD 0.50 a run, counted in the daily cap),
+# so it only runs when started by hand: Actions → "Detect eval" → Run workflow.
+name: Detect eval
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Run the Detect eval
+        env:
+          APP_URL: ${{ vars.APP_URL || 'https://valuemax-five.vercel.app' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          body=$(curl -sS --max-time 320 -w '\n%{http_code}' -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/eval/detect")
+          code=$(echo "$body" | tail -n1)
+          echo "$body" | head -n -1 | python3 -m json.tool
+          test "$code" = "200"

@@ -5,17 +5,19 @@ import { authEnabled, readSession, SESSION_COOKIE } from "@/lib/auth";
 // - Team sign-in: on when AUTH_ALLOWED_EMAILS lists the team (e-mail login links from the
 //   Valuemax mailbox, or Microsoft sign-in).
 // - APP_PASSWORD: a shared password (HTTP Basic auth, any username).
-// Always reachable: the sign-in pages, the scheduled mail sync (GitHub Actions / Vercel Cron;
-// protect it with CRON_SECRET) and the MCP endpoint (excluded below; protect it with MCP_TOKEN).
+// Always reachable: the sign-in pages, the scheduled mail sync and the Detect eval (GitHub
+// Actions / Vercel Cron; both check CRON_SECRET) and the MCP endpoint (excluded below; protect it
+// with MCP_TOKEN).
 
-const PUBLIC_PATHS = ["/login", "/api/auth/", "/api/mail/sync"];
+const BEARER_PATHS = ["/api/mail/sync", "/api/eval/"];
+const PUBLIC_PATHS = ["/login", "/api/auth/", ...BEARER_PATHS];
 const isPublic = (path: string) => PUBLIC_PATHS.some((p) => path === p || path.startsWith(p));
 
 export async function proxy(req: NextRequest) {
   const path = req.nextUrl.pathname;
   const password = process.env.APP_PASSWORD;
-  // the scheduled sync cannot answer a password prompt
-  if (password && path !== "/api/mail/sync") {
+  // the scheduled jobs cannot answer a password prompt
+  if (password && !BEARER_PATHS.some((p) => path.startsWith(p))) {
     const header = req.headers.get("authorization");
     const given = header?.startsWith("Basic ") ? atob(header.slice(6)).split(":").slice(1).join(":") : null;
     if (given !== password)
