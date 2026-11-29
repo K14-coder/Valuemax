@@ -103,3 +103,24 @@ test("an expired access token is refreshed and the rotated refresh token kept", 
   assert.equal(await decrypt(after.refreshToken, "test-secret"), "refresh-2");
   assert.ok(after.accessExpiresAt > Date.now());
 });
+
+test("only valuemax2026@outlook.com can be connected", async () => {
+  const mb = await import("../src/lib/mail/mailbox");
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).includes("/me?"))
+      return new Response(JSON.stringify({ mail: null, userPrincipalName: "someone.else@outlook.com", displayName: "X" }), { status: 200 });
+    return realFetch(input, init);
+  }) as typeof fetch;
+  try {
+    await assert.rejects(
+      mb.saveConnection({ access_token: "a", refresh_token: "r", expires_in: 3600, scope: "" }, "team@example.com"),
+      /not the Valuemax mailbox/,
+    );
+    // the existing (correct) connection is untouched
+    const st = await mb.mailboxStatus();
+    assert.ok(st.connected && st.email === OWN);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

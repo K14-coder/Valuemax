@@ -30,7 +30,7 @@ type Stored = {
 };
 
 export type MailboxStatus =
-  | { connected: false; available: boolean; reason: string | null }
+  | { connected: false; available: boolean; reason: string | null; mailboxAddress: string }
   | {
       connected: true;
       available: true;
@@ -45,15 +45,26 @@ export type MailboxStatus =
 
 export const liveSend = () => process.env.MAIL_LIVE_SEND === "true";
 
+/** The only mailbox Valuemax may connect to. Any other account is refused at connect time. */
+export const MAILBOX_ADDRESS = (process.env.MAILBOX_ADDRESS || "valuemax2026@outlook.com").trim().toLowerCase();
+
+export class WrongMailboxError extends Error {
+  constructor(email: string) {
+    super(`${email} is not the Valuemax mailbox. On Microsoft's page, choose ${MAILBOX_ADDRESS}.`);
+    this.name = "WrongMailboxError";
+  }
+}
+
 export async function mailboxStatus(): Promise<MailboxStatus> {
   if (!authEnabled())
     return {
       connected: false,
       available: false,
       reason: "Turn on team sign-in first (MS_CLIENT_ID, MS_CLIENT_SECRET and AUTH_ALLOWED_EMAILS in Vercel), so strangers cannot read the mailbox.",
+      mailboxAddress: MAILBOX_ADDRESS,
     };
   const s = await kv.get<Stored>(KEY);
-  if (!s) return { connected: false, available: true, reason: null };
+  if (!s || s.email !== MAILBOX_ADDRESS) return { connected: false, available: true, reason: null, mailboxAddress: MAILBOX_ADDRESS };
   return {
     connected: true,
     available: true,
@@ -70,6 +81,7 @@ export async function mailboxStatus(): Promise<MailboxStatus> {
 export async function saveConnection(t: TokenResponse, connectedBy: string) {
   if (!t.refresh_token) throw new Error("Microsoft did not return a refresh token (offline_access missing).");
   const me = await getMe(t.access_token);
+  if (me.email !== MAILBOX_ADDRESS) throw new WrongMailboxError(me.email);
   const secret = appSecret();
   await kv.set(KEY, {
     email: me.email,
@@ -93,6 +105,7 @@ async function accessToken(): Promise<{ token: string; s: Stored }> {
   if (!authEnabled()) throw new Error("Team sign-in is off; the mailbox is disabled.");
   const s = await kv.get<Stored>(KEY);
   if (!s) throw new Error("No mailbox connected.");
+  if (s.email !== MAILBOX_ADDRESS) throw new WrongMailboxError(s.email);
   const secret = appSecret();
   if (s.accessExpiresAt > Date.now()) return { token: await decrypt(s.accessToken, secret), s };
   const t = await refreshTokens(await decrypt(s.refreshToken, secret));

@@ -20,7 +20,14 @@ export async function pkceChallenge(verifier: string) {
   return b64url(await sha256(verifier));
 }
 
-export async function authorizeUrl(opts: { redirectUri: string; scopes: string; state: string; verifier: string; selectAccount: boolean }) {
+export async function authorizeUrl(opts: {
+  redirectUri: string;
+  scopes: string;
+  state: string;
+  verifier: string;
+  selectAccount: boolean;
+  loginHint?: string;
+}) {
   const c = cfg();
   const u = new URL(`https://login.microsoftonline.com/${c.tenant}/oauth2/v2.0/authorize`);
   u.search = new URLSearchParams({
@@ -33,6 +40,7 @@ export async function authorizeUrl(opts: { redirectUri: string; scopes: string; 
     code_challenge: await pkceChallenge(opts.verifier),
     code_challenge_method: "S256",
     ...(opts.selectAccount ? { prompt: "select_account" } : {}),
+    ...(opts.loginHint ? { login_hint: opts.loginHint } : {}),
   }).toString();
   return u.toString();
 }

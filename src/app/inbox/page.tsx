@@ -141,8 +141,8 @@ function MailboxCard({ status, syncError }: { status: MailboxStatus; syncError: 
             <>
               <div className="font-semibold">No mailbox connected</div>
               <div className="mt-1 text-muted">
-                Connect the shared Outlook mailbox to import real mail and send approved enquiries. On Microsoft&apos;s page, pick the mailbox account
-                (not your own) and grant access. Valuemax never sees its password.
+                Connect the Valuemax Outlook mailbox to import real mail and send approved enquiries. On Microsoft&apos;s page, sign in as{" "}
+                <strong>{status.mailboxAddress}</strong> (no other account is accepted) and grant access. Valuemax never sees its password.
               </div>
             </>
           ) : (

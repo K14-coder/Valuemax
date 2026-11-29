@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { appSecret, authEnabled, OAUTH_COOKIE, readSession, redirectUri, SESSION_COOKIE, type OAuthState } from "@/lib/auth";
 import { randomToken, sign } from "@/lib/crypto";
+import { MAILBOX_ADDRESS } from "@/lib/mail/mailbox";
 import { authorizeUrl, LOGIN_SCOPES, MAILBOX_SCOPES } from "@/lib/mail/microsoft";
 
 // GET /api/auth/login            → sign in a team member
@@ -22,6 +23,8 @@ export async function GET(req: NextRequest) {
     verifier: st.verifier,
     // let the user pick the shared mailbox account rather than their own
     selectAccount: purpose === "mailbox",
+    // pre-fill the only mailbox Valuemax accepts
+    loginHint: purpose === "mailbox" ? MAILBOX_ADDRESS : undefined,
   });
   const res = NextResponse.redirect(url);
   res.cookies.set(OAUTH_COOKIE, await sign(st, appSecret()), {

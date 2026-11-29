@@ -120,7 +120,7 @@ npm run build
 | Hosting | Vercel project `valuemax`, deploys automatically from `main` |
 | Storage | Redis (free plan), connected |
 | Team sign-in | Not set up yet: the site is public (see below) |
-| Outlook mailbox | Not connected yet; needs team sign-in |
+| Outlook mailbox | Only valuemax2026@outlook.com can be connected (`MAILBOX_ADDRESS`); not connected yet, needs team sign-in |
 | Password (`APP_PASSWORD`) | Off |
 | Claude key | Set in Vercel as `ANTRHOPIC_API_KEY` (this spelling is accepted alongside `ANTHROPIC_API_KEY`) |
 | Claude spend cap | CHF 5 per day (`CLAUDE_DAILY_BUDGET_CHF`), shown in the sidebar |
@@ -142,7 +142,7 @@ Outlook.com does not accept passwords from apps, so the mailbox is connected thr
    - `AUTH_ALLOWED_EMAILS`: the team's Microsoft account e-mails, comma-separated
    - optional: `CRON_SECRET` (any long random string) so only Vercel can trigger the daily sync
    Then redeploy.
-5. **Sign in** on the site with an allowed account, open **Mailbox** → **Connect Outlook mailbox**, pick the shared mailbox account on Microsoft's page and accept.
+5. **Sign in** on the site with an allowed account, open **Mailbox** → **Connect Outlook mailbox**, sign in as valuemax2026@outlook.com on Microsoft's page (pre-filled; any other account is refused) and accept.
 6. **Test**: process a mail, approve an enquiry in the outbox (it arrives in our own mailbox as `[TEST for …]`), reply to it in Outlook, **Sync now**, and run the agent on the reply.
 7. **Go live** only when the suppliers' real addresses are in the drafts: set `MAIL_LIVE_SEND=true` and redeploy.
 
