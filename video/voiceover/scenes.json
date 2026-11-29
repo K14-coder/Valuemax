@@ -1,5 +1,10 @@
 {
   "_note": "Voice-over texts, written to be spoken: short sentences, a blank line where a pause belongs (each paragraph is generated separately and joined with a short pause). Spelled for speech: 'value-mize', 'kay-pee-eyes', 'em-see-pee', 'ay-eye'. Text in [brackets] is read as 'to be filled'. Edit, then run: node scripts/voiceover.mjs generate --voice <id>",
+  "voice": {
+    "id": "O4Sq7yQC1fd484Lr500R",
+    "name": "Mike Mercer - Warm, Sincere & Dynamic",
+    "model": "eleven_v4"
+  },
   "files": [
     {
       "id": "scene5-demo",

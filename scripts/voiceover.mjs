@@ -2,7 +2,8 @@
 // Voice-over for the pitch video with the ElevenLabs text-to-speech API.
 //
 //   node scripts/voiceover.mjs voices                       list the account's voices
-//   node scripts/voiceover.mjs generate --voice <id>         write video/voiceover/out/*.mp3
+//   node scripts/voiceover.mjs generate [--voice <id>]       write video/voiceover/out/*.mp3
+//        (default voice and model: "voice" in video/voiceover/scenes.json)
 //        [--model eleven_v4|eleven_multilingual_v2] [--speed 1.0] [--stability 0.5] [--style 0]
 //        [--pause 0.6] [--only scene5-demo] [--tag alice]
 //
@@ -122,9 +123,11 @@ function join(parts, pause, file) {
 
 async function generate() {
   const key = apiKey();
-  const voice = arg("voice");
+  const scenes = JSON.parse(fs.readFileSync(scenesFile, "utf8"));
+  // the voice chosen for the video (scenes.json) unless --voice says otherwise
+  const voice = arg("voice", scenes.voice?.id);
   if (!voice) fail("Pass --voice <voice id> (see: node scripts/voiceover.mjs voices).");
-  const model = arg("model", "eleven_v4");
+  const model = arg("model", scenes.voice?.model ?? "eleven_v4");
   const settings = {
     stability: Number(arg("stability", "0.5")),
     similarity_boost: 0.75,
@@ -135,7 +138,7 @@ async function generate() {
   const pause = Number(arg("pause", "0.6"));
   const only = arg("only");
   const tag = arg("tag");
-  const { files } = JSON.parse(fs.readFileSync(scenesFile, "utf8"));
+  const { files } = scenes;
   fs.mkdirSync(outDir, { recursive: true });
 
   for (const f of files.filter((x) => !only || x.id === only)) {
