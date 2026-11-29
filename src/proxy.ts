@@ -2,16 +2,20 @@ import { NextResponse, type NextRequest } from "next/server";
 import { authEnabled, readSession, SESSION_COOKIE } from "@/lib/auth";
 
 // Two optional gates, both off unless configured in the Vercel project:
-// - Team sign-in with Microsoft: on when MS_CLIENT_ID, MS_CLIENT_SECRET and AUTH_ALLOWED_EMAILS
-//   are set. Required before a real mailbox can be connected.
+// - Team sign-in: on when AUTH_ALLOWED_EMAILS lists the team (e-mail login links from the
+//   Valuemax mailbox, or Microsoft sign-in).
 // - APP_PASSWORD: a shared password (HTTP Basic auth, any username).
-// The MCP endpoint has its own bearer token (MCP_TOKEN); the cron sync uses CRON_SECRET.
+// Always reachable: the sign-in pages, the scheduled mail sync (GitHub Actions / Vercel Cron;
+// protect it with CRON_SECRET) and the MCP endpoint (excluded below; protect it with MCP_TOKEN).
 
 const PUBLIC_PATHS = ["/login", "/api/auth/", "/api/mail/sync"];
+const isPublic = (path: string) => PUBLIC_PATHS.some((p) => path === p || path.startsWith(p));
 
 export async function proxy(req: NextRequest) {
+  const path = req.nextUrl.pathname;
   const password = process.env.APP_PASSWORD;
-  if (password) {
+  // the scheduled sync cannot answer a password prompt
+  if (password && path !== "/api/mail/sync") {
     const header = req.headers.get("authorization");
     const given = header?.startsWith("Basic ") ? atob(header.slice(6)).split(":").slice(1).join(":") : null;
     if (given !== password)
@@ -22,8 +26,7 @@ export async function proxy(req: NextRequest) {
   }
 
   if (!authEnabled()) return NextResponse.next();
-  const path = req.nextUrl.pathname;
-  if (PUBLIC_PATHS.some((p) => path === p || path.startsWith(p))) return NextResponse.next();
+  if (isPublic(path)) return NextResponse.next();
   if (await readSession(req.cookies.get(SESSION_COOKIE)?.value)) return NextResponse.next();
 
   if (req.method === "GET" || req.method === "HEAD") {

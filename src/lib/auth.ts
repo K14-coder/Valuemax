@@ -1,8 +1,8 @@
-// Team sign-in with Microsoft. Pure helpers (no next/headers), so the proxy can use them.
+// Team sign-in. Pure helpers (no next/headers), so the proxy can use them.
 //
-// The Microsoft app (MS_CLIENT_ID, MS_CLIENT_SECRET) is needed to connect the Outlook mailbox.
-// Team sign-in is optional and only ON when AUTH_ALLOWED_EMAILS is also set; without it the
-// site, including the connected mailbox, is public (the owner's choice).
+// Sign-in is ON when AUTH_ALLOWED_EMAILS lists the team's e-mail addresses and a way to sign in
+// exists: an e-mail login link (sent from the Valuemax mailbox, so MAIL_PASSWORD must be set) or
+// Microsoft sign-in (MS_CLIENT_ID, MS_CLIENT_SECRET). Without the list the site is public.
 
 import { sign, verify } from "./crypto";
 
@@ -33,19 +33,28 @@ export function microsoftConfigured() {
   return msConfig() !== null;
 }
 
+/** Login links can be e-mailed from the Valuemax mailbox (IMAP/SMTP). */
+export function emailLoginAvailable() {
+  return Boolean(process.env.MAIL_PASSWORD);
+}
+
 export function authEnabled() {
-  return msConfig() !== null && allowedEmails().length > 0;
+  return allowedEmails().length > 0 && (msConfig() !== null || emailLoginAvailable());
 }
 
 export function isAllowed(email: string) {
   return allowedEmails().includes(email.trim().toLowerCase());
 }
 
-/** Secret for signing cookies and encrypting stored tokens. */
+/**
+ * Secret for signing cookies and encrypting stored tokens: SESSION_SECRET if set, otherwise
+ * derived from another secret that is already configured. Changing that secret signs everyone out.
+ */
 export function appSecret(): string {
   const s = process.env.SESSION_SECRET?.trim() || process.env.MS_CLIENT_SECRET?.trim();
-  if (!s) throw new Error("No SESSION_SECRET or MS_CLIENT_SECRET configured");
-  return s;
+  if (s) return s;
+  if (process.env.MAIL_PASSWORD) return `valuemax-session-v1:${process.env.MAIL_PASSWORD}`;
+  throw new Error("No SESSION_SECRET, MS_CLIENT_SECRET or MAIL_PASSWORD configured");
 }
 
 export async function createSession(email: string, name: string) {

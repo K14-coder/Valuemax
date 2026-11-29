@@ -108,7 +108,8 @@ npm run build
 - Mail and web content are treated as untrusted data in every prompt; the Detect step has no tools.
 - The only tool that "writes" outward is `draft_enquiry`, which only creates outbox drafts. A human approves each one; only then is it sent, and only through the connected mailbox.
 - Valuemax only sends from `MAILBOX_ADDRESS` and only imports mail whose To or Cc is exactly that address (checked per message after the server search).
-- The site is public by the owner's choice, including the connected mailbox: anyone with the link can read the imported mail and approve enquiries. While test mode is on, approved enquiries can only ever reach the Valuemax mailbox itself. Live sending also refuses anything that is not a valid address (e.g. "unknown"). To restrict the site, set `AUTH_ALLOWED_EMAILS` (team sign-in with Microsoft) or `APP_PASSWORD`.
+- **Team sign-in** (on when `AUTH_ALLOWED_EMAILS` lists the team): a team member enters their address on the login page and gets a one-time link from the Valuemax mailbox (valid 15 minutes; opening it shows a "Sign in" button, so mail scanners cannot use it up). Only listed addresses get mail, at most 5 links per hour each, and the page answers the same for any address. Removing someone from the list signs them out. Sessions last 14 days. The cookie is signed with `SESSION_SECRET`, or a key derived from `MAIL_PASSWORD` (changing it signs everyone out). Always reachable without signing in: the scheduled sync (`/api/mail/sync`; set `CRON_SECRET` to lock it) and the MCP endpoint (set `MCP_TOKEN`).
+- While test mode is on, approved enquiries can only ever reach the Valuemax mailbox itself. Live sending also refuses anything that is not a valid address (e.g. "unknown").
 - Test mode is the default: approved enquiries go to our own mailbox, marked `[TEST for supplier@…]`. Only `MAIL_LIVE_SEND=true` in Vercel sends to suppliers, and reserved demo addresses (`*.example`) are always refused.
 - Mailbox tokens are stored encrypted in Redis. Valuemax never sees the mailbox password.
 - Claude spend is capped per day (`CLAUDE_DAILY_BUDGET_CHF`, default CHF 5). Every response's usage is priced (tokens per model, including refusal fallbacks, plus web searches) and added to a daily counter; once the cap is reached, the agent switches to its rule-based steps until midnight Swiss time. One call in flight can overshoot slightly, so also set a monthly spend limit for the workspace in the Claude Console as a hard ceiling.
@@ -130,7 +131,7 @@ npm run build
 |---|---|
 | Hosting | Vercel project `valuemax`, deploys automatically from `main` |
 | Storage | Redis (free plan), connected |
-| Team sign-in | Off by choice: the site is public |
+| Team sign-in | E-mail login links; on once `AUTH_ALLOWED_EMAILS` is set |
 | Mailbox | Not set up yet: needs a mailbox with IMAP/SMTP and an app password (below) |
 | Password (`APP_PASSWORD`) | Off |
 | Claude key | Set in Vercel as `ANTRHOPIC_API_KEY` (this spelling is accepted alongside `ANTHROPIC_API_KEY`) |
