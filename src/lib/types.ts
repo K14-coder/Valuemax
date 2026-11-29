@@ -81,7 +81,7 @@ export type InboxMail = {
   processed: boolean;
   runId?: string | null;
   relatedEnquiryId?: string | null; // set when this mail answers an outbox enquiry
-  source?: "demo" | "outlook"; // outlook = synced from the connected mailbox
+  source?: "demo" | "outlook" | "imap"; // synced from the connected mailbox (Outlook via Graph, or IMAP)
   conversationId?: string | null; // Outlook conversation, used to match replies to enquiries
 };
 

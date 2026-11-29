@@ -7,14 +7,17 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --conditions=react-server --import tsx --test tests/*.test.ts"
+    "test": "node --conditions=react-server --experimental-test-module-mocks --import tsx --test tests/*.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0",
     "@modelcontextprotocol/server": "^2.4.0",
     "@upstash/redis": "^1.41.0",
+    "imapflow": "2.12.1",
+    "mailparser": "3.14.4",
     "mcp-handler": "^2.4.0",
     "next": "16.4.6",
+    "nodemailer": "10.6.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "redis": "^5.12.4",
@@ -24,10 +27,12 @@
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
+    "@types/nodemailer": "8.0.2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "smtp-server": "3.21.5",
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",
     "typescript": "^5"

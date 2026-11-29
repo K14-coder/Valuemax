@@ -2,7 +2,7 @@
 
 A working prototype of the **AI cost agent on the valuemize MCP**: it reads the operator mailbox and market prices, maps every price signal to the bills of materials, recalculates each product variant, recommends actions and drafts supplier enquiries.
 
-Supplier enquiries go to an in-app **outbox**, where the cost manager edits, approves or discards them. **Nothing is sent without a human approving it.** Without a connected mailbox, approving only marks the enquiry as sent and supplier replies can be simulated. With the Outlook mailbox connected, Valuemax imports real mail and sends approved enquiries; in test mode (the default) they go to our own mailbox instead of the supplier.
+Supplier enquiries go to an in-app **outbox**, where the cost manager edits, approves or discards them. **Nothing is sent without a human approving it.** Without a connected mailbox, approving only marks the enquiry as sent and supplier replies can be simulated. With a real mailbox connected, Valuemax imports mail addressed to it and sends approved enquiries from it; in test mode (the default) they go to the Valuemax mailbox itself instead of the supplier.
 
 **Live demo:** https://valuemax-five.vercel.app (public, no password).
 
@@ -97,8 +97,8 @@ npm run build
 
 - Mail and web content are treated as untrusted data in every prompt; the Detect step has no tools.
 - The only tool that "writes" outward is `draft_enquiry`, which only creates outbox drafts. A human approves each one; only then is it sent, and only through the connected mailbox.
-- Only valuemax2026@outlook.com can be connected (`MAILBOX_ADDRESS`); Microsoft's page is pre-filled with it and any other account is refused.
-- The site is public by the owner's choice, including the connected mailbox: anyone with the link can read the imported mail and approve enquiries. While test mode is on, approved enquiries can only ever reach valuemax2026@outlook.com itself. To restrict the site, set `AUTH_ALLOWED_EMAILS` (team sign-in with Microsoft) or `APP_PASSWORD`.
+- Valuemax only sends from `MAILBOX_ADDRESS` and only imports mail whose To or Cc is exactly that address (checked per message after the server search).
+- The site is public by the owner's choice, including the connected mailbox: anyone with the link can read the imported mail and approve enquiries. While test mode is on, approved enquiries can only ever reach the Valuemax mailbox itself. Live sending also refuses anything that is not a valid address (e.g. "unknown"). To restrict the site, set `AUTH_ALLOWED_EMAILS` (team sign-in with Microsoft) or `APP_PASSWORD`.
 - Test mode is the default: approved enquiries go to our own mailbox, marked `[TEST for supplier@…]`. Only `MAIL_LIVE_SEND=true` in Vercel sends to suppliers, and reserved demo addresses (`*.example`) are always refused.
 - Mailbox tokens are stored encrypted in Redis. Valuemax never sees the mailbox password.
 - Claude spend is capped per day (`CLAUDE_DAILY_BUDGET_CHF`, default CHF 5). Every response's usage is priced (tokens per model, including refusal fallbacks, plus web searches) and added to a daily counter; once the cap is reached, the agent switches to its rule-based steps until midnight Swiss time. One call in flight can overshoot slightly, so also set a monthly spend limit for the workspace in the Claude Console as a hard ceiling.
@@ -121,30 +121,31 @@ npm run build
 | Hosting | Vercel project `valuemax`, deploys automatically from `main` |
 | Storage | Redis (free plan), connected |
 | Team sign-in | Off by choice: the site is public |
-| Outlook mailbox | Only valuemax2026@outlook.com can be connected (`MAILBOX_ADDRESS`); not connected yet, needs the Microsoft app (below) |
+| Mailbox | Not set up yet: needs a mailbox with IMAP/SMTP and an app password (below) |
 | Password (`APP_PASSWORD`) | Off |
 | Claude key | Set in Vercel as `ANTRHOPIC_API_KEY` (this spelling is accepted alongside `ANTHROPIC_API_KEY`) |
 | Claude spend cap | CHF 5 per day (`CLAUDE_DAILY_BUDGET_CHF`), shown in the sidebar |
 | MCP token (`MCP_TOKEN`) | Not set yet: `/api/mcp` is open |
 
-## Connecting the Outlook mailbox
+## Connecting the mailbox
 
-Outlook.com does not accept passwords from apps, so the mailbox is connected through a Microsoft app registration and a one-time consent. The same registration can also provide optional team sign-in.
+Valuemax reads mail over IMAP and sends over SMTP with an app password, so any normal mail provider works. Use a mailbox that is **only for Valuemax**: its password then opens nothing else.
 
-1. **Register the app** at https://entra.microsoft.com → App registrations → New registration. This needs a Microsoft Entra directory: use your company's Microsoft 365 admin account if you have one; with a personal account, Microsoft may first ask you to create a free Azure account, which sets up a directory.
-   - Name: `Valuemax`
-   - Supported account types: **Personal Microsoft accounts only**
-   - Redirect URI: platform **Web**, `https://valuemax-five.vercel.app/api/auth/callback` (add `http://localhost:3000/api/auth/callback` too for local testing)
-2. **API permissions** → Add a permission → Microsoft Graph → Delegated: `Mail.ReadWrite`, `Mail.Send`, `User.Read`, `offline_access` (and `openid`, `profile`, `email`).
-3. **Certificates & secrets** → New client secret. Copy the secret's *Value* right away (it is shown once).
-4. **Vercel** → Settings → Environment Variables (Production):
-   - `MS_CLIENT_ID`: the *Application (client) ID* from the app's Overview page
-   - `MS_CLIENT_SECRET`: the secret value (mark it Sensitive)
-   - optional: `AUTH_ALLOWED_EMAILS` (comma-separated Microsoft account e-mails) turns on team sign-in for the whole site
-   - optional: `CRON_SECRET` (any long random string) so only Vercel can trigger the daily sync
-   Then redeploy.
-5. **Connect**: open **Mailbox** → **Connect Outlook mailbox**, sign in as valuemax2026@outlook.com on Microsoft's page (pre-filled; any other account is refused) and accept.
-6. **Test**: process a mail, approve an enquiry in the outbox (it arrives in our own mailbox as `[TEST for …]`), reply to it in Outlook, **Sync now**, and run the agent on the reply.
-7. **Go live** only when the suppliers' real addresses are in the drafts: set `MAIL_LIVE_SEND=true` and redeploy.
+1. **Create the mailbox**, for example a free Gmail account, or a new address on your own domain at Infomaniak.
+2. **Create an app password**:
+   - Gmail: turn on 2-Step Verification, then https://myaccount.google.com/apppasswords → create one named "Valuemax". IMAP is on by default.
+   - Infomaniak: the mailbox password works; if two-factor login is on, create an application password in the Infomaniak manager.
+   - GMX: enable "POP3/IMAP access" in the mailbox settings.
+3. **Vercel** → Settings → Environment Variables (Production), then redeploy:
+   - `MAILBOX_ADDRESS`: the mailbox address
+   - `MAIL_PASSWORD`: the app password (mark it Sensitive; never put it in the repo)
+   - `MAIL_PROVIDER`: `gmail`, `infomaniak` or `gmx` (detected automatically for gmail.com, gmx.* and ik.me addresses; required for your own domain). Other providers: set `MAIL_IMAP_HOST` and `MAIL_SMTP_HOST` instead.
+   - optional: `MAIL_USER` if the login name differs from the address; `CRON_SECRET` so only Vercel can trigger the daily sync
+4. **Test**: open **Mailbox** → **Sync now**; send a price notice to the address from another account and run the agent on it; approve an enquiry in the outbox (it arrives in the Valuemax mailbox as `[TEST for …]`), reply to it, **Sync now** and run the agent on the reply.
+5. **Go live** only when the suppliers' real addresses are in the drafts: set `MAIL_LIVE_SEND=true` and redeploy.
 
-The client secret expires (default 6 months; Microsoft shows the date). Create a new one before then and update `MS_CLIENT_SECRET`; unless `SESSION_SECRET` is set, everyone signs in again and the mailbox has to be reconnected. Team members with work accounts can sign in only if the app registration and `MS_TENANT` are set to the company directory instead of personal accounts.
+Syncing never marks mail as read. Sent enquiries are filed in the mailbox's Sent folder (Gmail does this itself).
+
+### Alternative: Outlook.com through Microsoft
+
+Outlook.com does not accept app passwords, so an Outlook mailbox needs a Microsoft app registration instead (`MS_CLIENT_ID`, `MS_CLIENT_SECRET`; register with "Personal Microsoft accounts" allowed, redirect URI `https://valuemax-five.vercel.app/api/auth/callback`, delegated Graph permissions `Mail.ReadWrite`, `Mail.Send`, `User.Read`, `offline_access`), then **Mailbox → Connect Outlook mailbox**. When `MAIL_PASSWORD` is set, the IMAP mailbox is used instead. The same registration can provide optional team sign-in (`AUTH_ALLOWED_EMAILS`).

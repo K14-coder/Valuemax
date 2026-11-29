@@ -3,12 +3,16 @@ import { appSecret, microsoftConfigured } from "../auth";
 import { decrypt, encrypt, sha256, b64url } from "../crypto";
 import { db, kv, nowIso } from "../store";
 import type { InboxMail, OutboxMail } from "../types";
+import { imapConfig, imapConfigured, imapFetchRecent, smtpSend } from "./imap";
 import { getMe, listInbox, refreshTokens, sendMail, type TokenResponse } from "./microsoft";
 
-// The connected Outlook mailbox: one per deployment, shared by the team.
+// The Valuemax mailbox: one per deployment, shared by the team. Two ways to reach it:
+// - "imap": any provider with IMAP/SMTP and an app password (Gmail, Infomaniak, GMX, ...),
+//   configured with MAILBOX_ADDRESS + MAIL_PASSWORD in Vercel. Used whenever MAIL_PASSWORD is set.
+// - "outlook": an Outlook.com mailbox via Microsoft OAuth + Graph (needs a Microsoft app).
 //
 // Safety rules enforced here:
-// - only valuemax2026@outlook.com (MAILBOX_ADDRESS) can be connected,
+// - Valuemax only sends from MAILBOX_ADDRESS and only imports mail addressed to it,
 // - test mode is the default: every enquiry goes to our own mailbox, not to the supplier,
 //   until MAIL_LIVE_SEND=true is set in the Vercel project,
 // - reserved demo addresses (*.example) are never sent to.
@@ -16,6 +20,9 @@ import { getMe, listInbox, refreshTokens, sendMail, type TokenResponse } from ".
 const KEY = "mailbox";
 const SYNC_DAYS = 14;
 const MAX_BODY = 20_000;
+
+type SyncInfo = { lastSyncAt: string | null; lastSyncResult: string | null };
+const IMAP_SYNC_KEY = "mailbox-imap-sync";
 
 type Stored = {
   email: string;
@@ -34,9 +41,10 @@ export type MailboxStatus =
   | {
       connected: true;
       available: true;
+      provider: "imap" | "outlook";
       email: string;
       name: string;
-      connectedAt: string;
+      connectedAt: string | null;
       connectedBy: string;
       lastSyncAt: string | null;
       lastSyncResult: string | null;
@@ -56,11 +64,31 @@ export class WrongMailboxError extends Error {
 }
 
 export async function mailboxStatus(): Promise<MailboxStatus> {
+  if (imapConfigured()) {
+    let address: string;
+    try {
+      address = imapConfig()!.address;
+    } catch (e) {
+      return { connected: false, available: false, reason: (e as Error).message, mailboxAddress: process.env.MAILBOX_ADDRESS ?? "" };
+    }
+    const sync = (await kv.get<SyncInfo>(IMAP_SYNC_KEY)) ?? { lastSyncAt: null, lastSyncResult: null };
+    return {
+      connected: true,
+      available: true,
+      provider: "imap",
+      email: address,
+      name: "Valuemax",
+      connectedAt: null,
+      connectedBy: "the Vercel settings (MAIL_PASSWORD)",
+      ...sync,
+      liveSend: liveSend(),
+    };
+  }
   if (!microsoftConfigured())
     return {
       connected: false,
       available: false,
-      reason: "The Microsoft app is not set up yet: add MS_CLIENT_ID and MS_CLIENT_SECRET in Vercel (see the README).",
+      reason: "No mailbox is set up yet: add MAILBOX_ADDRESS, MAIL_PROVIDER and MAIL_PASSWORD in Vercel (see the README).",
       mailboxAddress: MAILBOX_ADDRESS,
     };
   const s = await kv.get<Stored>(KEY);
@@ -68,6 +96,7 @@ export async function mailboxStatus(): Promise<MailboxStatus> {
   return {
     connected: true,
     available: true,
+    provider: "outlook",
     email: s.email,
     name: s.name,
     connectedAt: s.connectedAt,
@@ -124,57 +153,121 @@ async function mailId(graphId: string) {
   return `ms-${b64url(await sha256(graphId)).slice(0, 20)}`;
 }
 
-/** Import new messages from the Outlook inbox. Already-imported messages are skipped. */
-export async function syncInbox(): Promise<{ imported: number; skipped: number }> {
+type Incoming = {
+  id: string;
+  receivedAt: string;
+  from: string;
+  fromName: string;
+  subject: string;
+  body: string;
+  messageId: string | null;
+  conversationId: string | null; // Outlook conversation
+  references: string[]; // In-Reply-To / References (IMAP)
+  source: "imap" | "outlook";
+};
+
+async function fetchIncoming(): Promise<{ messages: Incoming[]; done: (result: string) => Promise<void> }> {
+  const c = imapConfig();
+  if (c) {
+    const mails = await imapFetchRecent(c, SYNC_DAYS);
+    const messages: Incoming[] = [];
+    for (const m of mails)
+      messages.push({
+        id: `im-${b64url(await sha256(m.key)).slice(0, 20)}`,
+        receivedAt: m.receivedAt, from: m.from, fromName: m.fromName, subject: m.subject, body: m.body,
+        messageId: m.messageId, conversationId: null, references: m.references, source: "imap",
+      });
+    return { messages, done: (r) => kv.set(IMAP_SYNC_KEY, { lastSyncAt: nowIso(), lastSyncResult: r } satisfies SyncInfo) };
+  }
   const { token, s } = await accessToken();
   const since = new Date(Date.now() - SYNC_DAYS * 86400_000).toISOString();
-  const [messages, inbox, outbox] = await Promise.all([listInbox(token, since), db.all("inbox"), db.all("outbox")]);
-  const have = new Set(inbox.map((m) => m.id));
-  const ourIds = new Set(outbox.map((o) => o.delivery?.internetMessageId).filter(Boolean));
-  const byConversation = new Map(outbox.filter((o) => o.delivery).map((o) => [o.delivery!.conversationId, o]));
-
-  const fresh: InboxMail[] = [];
-  const replies: OutboxMail[] = [];
-  let skipped = 0;
-  for (const msg of messages) {
-    const id = await mailId(msg.id);
-    // our own test sends land in this inbox too; skip those, keep real replies
-    if (have.has(id) || !msg.from || ourIds.has(msg.internetMessageId)) {
-      skipped++;
-      continue;
-    }
-    const enquiry = byConversation.get(msg.conversationId);
-    fresh.push({
-      id,
+  const messages: Incoming[] = [];
+  for (const msg of await listInbox(token, since)) {
+    if (!msg.from) continue;
+    messages.push({
+      id: await mailId(msg.id),
       receivedAt: msg.receivedDateTime,
       from: msg.from.emailAddress.address,
       fromName: msg.from.emailAddress.name || msg.from.emailAddress.address,
       subject: msg.subject || "(no subject)",
-      body: msg.body.content.slice(0, MAX_BODY),
-      processed: false,
+      body: msg.body.content,
+      messageId: msg.internetMessageId,
+      conversationId: msg.conversationId,
+      references: [],
       source: "outlook",
+    });
+  }
+  return { messages, done: (r) => kv.set(KEY, { ...s, lastSyncAt: nowIso(), lastSyncResult: r }) };
+}
+
+/** Import new mail addressed to the Valuemax mailbox. Already-imported messages are skipped. */
+export async function syncInbox(): Promise<{ imported: number; skipped: number }> {
+  const [{ messages, done }, inbox, outbox] = await Promise.all([fetchIncoming(), db.all("inbox"), db.all("outbox")]);
+  const have = new Set(inbox.map((m) => m.id));
+  const sent = outbox.filter((o) => o.delivery);
+  const ourIds = new Set(sent.map((o) => o.delivery!.internetMessageId));
+  const byConversation = new Map(sent.map((o) => [o.delivery!.conversationId, o]));
+  const byMessageId = new Map(sent.map((o) => [o.delivery!.internetMessageId, o]));
+
+  const fresh: InboxMail[] = [];
+  const replies = new Map<string, OutboxMail>();
+  let skipped = 0;
+  for (const msg of messages) {
+    // our own test sends land in this inbox too; skip those, keep real replies
+    if (have.has(msg.id) || (msg.messageId && ourIds.has(msg.messageId))) {
+      skipped++;
+      continue;
+    }
+    const enquiry =
+      (msg.conversationId ? byConversation.get(msg.conversationId) : undefined) ??
+      msg.references.map((r) => byMessageId.get(r)).find(Boolean);
+    fresh.push({
+      id: msg.id,
+      receivedAt: msg.receivedAt,
+      from: msg.from,
+      fromName: msg.fromName,
+      subject: msg.subject,
+      body: msg.body.slice(0, MAX_BODY),
+      processed: false,
+      source: msg.source,
       conversationId: msg.conversationId,
       relatedEnquiryId: enquiry?.id ?? null,
     });
-    if (enquiry && !enquiry.replyMailId) replies.push({ ...enquiry, replyMailId: id, updatedAt: nowIso() });
+    if (enquiry && !enquiry.replyMailId && !replies.has(enquiry.id)) replies.set(enquiry.id, { ...enquiry, replyMailId: msg.id, updatedAt: nowIso() });
   }
   if (fresh.length) await db.put("inbox", ...fresh);
-  if (replies.length) await db.put("outbox", ...replies);
-  await kv.set(KEY, { ...s, lastSyncAt: nowIso(), lastSyncResult: `${fresh.length} new, ${skipped} already known` });
+  if (replies.size) await db.put("outbox", ...replies.values());
+  await done(`${fresh.length} new, ${skipped} already known`);
   return { imported: fresh.length, skipped };
 }
 
 /** Send an approved enquiry through the mailbox. In test mode it goes to our own address. */
 export async function deliver(m: OutboxMail): Promise<NonNullable<OutboxMail["delivery"]>> {
-  const { token, s } = await accessToken();
   const live = liveSend();
+  if (live && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m.to))
+    throw new Error(`"${m.to}" is not an e-mail address. Enter the supplier's real address.`);
   if (live && /\.example$/i.test(m.to.split("@")[1] ?? ""))
     throw new Error(`${m.to} is a demo address and cannot receive mail. Enter the supplier's real address.`);
+
+  const c = imapConfig();
+  if (c) {
+    const to = live ? m.to : c.address;
+    const { subject, body } = testWrap(m, live, c.address);
+    const messageId = await smtpSend(c, { to, toName: live ? m.toName : "Valuemax", subject, text: body });
+    return { mode: live ? "live" : "test", deliveredTo: to, conversationId: messageId, internetMessageId: messageId };
+  }
+
+  const { token, s } = await accessToken();
   const to = live ? m.to : s.email;
-  const subject = live ? m.subject : `[TEST for ${m.to}] ${m.subject}`;
-  const body = live
-    ? m.body
-    : `TEST MODE: Valuemax sent this to its own mailbox instead of ${m.toName} <${m.to}>. Reply to this mail to test the follow-up step.\n\n---\n\n${m.body}`;
+  const { subject, body } = testWrap(m, live, s.email);
   const r = await sendMail(token, { to, toName: live ? m.toName : s.name, subject, body });
   return { mode: live ? "live" : "test", deliveredTo: to, ...r };
+}
+
+function testWrap(m: OutboxMail, live: boolean, own: string) {
+  if (live) return { subject: m.subject, body: m.body };
+  return {
+    subject: `[TEST for ${m.to}] ${m.subject}`,
+    body: `TEST MODE: Valuemax sent this to its own mailbox (${own}) instead of ${m.toName} <${m.to}>. Reply to this mail to test the follow-up step.\n\n---\n\n${m.body}`,
+  };
 }

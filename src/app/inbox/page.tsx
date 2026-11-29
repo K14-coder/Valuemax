@@ -57,7 +57,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
                     <div className="mt-0.5 flex items-center justify-between gap-2">
                       <span className="truncate text-sm text-muted">{m.subject}</span>
                       <span className="flex shrink-0 gap-1">
-                        {m.source === "outlook" && <Badge tone="neutral">Outlook</Badge>}
+                        {(m.source === "outlook" || m.source === "imap") && <Badge tone="neutral">Mailbox</Badge>}
                         <KindBadge mail={m} />
                       </span>
                     </div>
@@ -128,11 +128,11 @@ function MailboxCard({ status, mailError }: { status: MailboxStatus; mailError: 
           {status.connected ? (
             <>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold">Outlook: {status.email}</span>
+                <span className="font-semibold">Mailbox: {status.email}</span>
                 <Badge tone={status.liveSend ? "green" : "warn"}>{status.liveSend ? "Live sending" : "Test mode"}</Badge>
               </div>
               <div className="mt-1 text-muted">
-                Connected by {status.connectedBy} · last sync {status.lastSyncAt ? `${fmtDate(status.lastSyncAt)} (${status.lastSyncResult})` : "never"}. Syncs
+                {status.provider === "imap" ? "Set up in Vercel (IMAP/SMTP)" : `Connected by ${status.connectedBy}`} · last sync {status.lastSyncAt ? `${fmtDate(status.lastSyncAt)} (${status.lastSyncResult})` : "never"}. Syncs
                 automatically once a day.
                 {!status.liveSend && " Approved enquiries go to this mailbox, not to suppliers, until live sending is switched on."}
               </div>
@@ -147,7 +147,7 @@ function MailboxCard({ status, mailError }: { status: MailboxStatus; mailError: 
             </>
           ) : (
             <>
-              <div className="font-semibold">Outlook mailbox not set up yet</div>
+              <div className="font-semibold">Mailbox not set up yet</div>
               <div className="mt-1 text-muted">{status.reason}</div>
             </>
           )}
@@ -158,9 +158,11 @@ function MailboxCard({ status, mailError }: { status: MailboxStatus; mailError: 
             <form action={syncMailbox}>
               <Submit className={btn.primary} pendingText="Syncing…">Sync now</Submit>
             </form>
-            <form action={disconnectMailbox}>
-              <Submit className={btn.danger} pendingText="Disconnecting…">Disconnect</Submit>
-            </form>
+            {status.provider === "outlook" && (
+              <form action={disconnectMailbox}>
+                <Submit className={btn.danger} pendingText="Disconnecting…">Disconnect</Submit>
+              </form>
+            )}
           </div>
         ) : (
           status.available && (
