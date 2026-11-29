@@ -12,6 +12,9 @@ const tools = [
   ["recalculate", "What-if recalculation for material or part price changes"],
   ["record_cost_change", "Record price changes in cost tracking (as scenario)"],
   ["get_cost_changes", "Cost tracking history"],
+  ["get_product_variants", "Product variants (active and planned) and how many of their parts are new"],
+  ["get_parts_for_product_variant", "Parts of one variant with price, price type, supplier and status"],
+  ["update_part_variant_price", "Set a part's price and price type (quote, target, standard, contract)"],
 ];
 
 export default async function McpPage() {

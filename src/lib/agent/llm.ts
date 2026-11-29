@@ -225,6 +225,73 @@ ${UNTRUSTED_NOTE}`,
   return drafts;
 }
 
+/**
+ * Pricing agent, one new part: find up to 3 suppliers (web search, or suppliers we already know
+ * for this commodity) and write a request for quotation to each. The tool only collects drafts;
+ * the caller sends them.
+ */
+export async function claudeNewPartSourcing(args: {
+  part: Part;
+  annualVolume: number;
+  usedIn: string[];
+  knownSuppliers: Supplier[];
+}): Promise<EnquiryDraft[]> {
+  const drafts: EnquiryDraft[] = [];
+  const rfqTool = betaZodTool({
+    name: "draft_rfq",
+    description: "Save a request for quotation for this part to one supplier. Call once per supplier, at most 3 times.",
+    inputSchema: z.object({
+      supplierName: z.string(),
+      email: z.string().describe("The supplier's sales or RFQ address from its website, or 'unknown' if none was found"),
+      newSupplier: z.boolean().describe("true if the supplier is not in our supplier list"),
+      subject: z.string().describe("Must contain the part number"),
+      body: z.string().describe("Plain-text e-mail body, signed 'Cost Management'"),
+      reasoning: z.string().describe("Why this supplier, for the cost manager"),
+    }),
+    run: async (input) => {
+      if (drafts.length >= 3) return "Limit reached: at most 3 requests per part.";
+      const known = args.knownSuppliers.find((s) => s.name.toLowerCase() === input.supplierName.toLowerCase());
+      drafts.push({ ...input, supplierId: known?.id ?? null, email: known?.email ?? input.email });
+      return `Request saved for ${input.supplierName}.`;
+    },
+  });
+  const { part } = args;
+  await assertBudget();
+  const runner = client().beta.messages.toolRunner({
+    model: MODEL,
+    max_tokens: 16000,
+    max_iterations: 8,
+    ...FALLBACK,
+    output_config: { effort: "medium" },
+    system: `You are the pricing agent of a European manufacturer. A new purchased part has been added to a planned product variant and has no supplier or price yet.
+Find up to 3 credible suppliers for it (prefer Europe): use web search, and consider the known suppliers listed for the same commodity. Then save a request for quotation to each with the draft_rfq tool.
+Each request must name the part number and description, the expected annual volume, ask for unit price, price validity, minimum order quantity and lead time, and ask the supplier to quote the part number in the reply. Do not disclose our target price. Keep it short and professional, in English.
+Finish with one sentence summarising which suppliers you chose.
+${UNTRUSTED_NOTE}`,
+    tools: [{ type: "web_search_20260209", name: "web_search", max_uses: 4 }, rfqTool],
+    messages: [
+      {
+        role: "user",
+        content: JSON.stringify({
+          part: { partNumber: part.partNumber, name: part.name, commodity: part.commodity },
+          annualVolumePieces: args.annualVolume,
+          usedIn: args.usedIn,
+          knownSuppliersForCommodity: args.knownSuppliers
+            .filter((s) => s.commodities.includes(part.commodity))
+            .map((s) => ({ name: s.name, country: s.country, existing: s.existing })),
+        }),
+      },
+    ],
+  });
+  const final = await runWithinBudget(runner);
+  if (!final) {
+    if (drafts.length) return drafts;
+    throw new BudgetExceededError();
+  }
+  assertNotRefused(final);
+  return drafts;
+}
+
 /** Manual trigger: look up current market prices for a product's materials. */
 export async function claudeMarketCheck(materials: Material[]): Promise<DetectedChange[]> {
   let report: z.infer<typeof MarketSchema> | null = null;

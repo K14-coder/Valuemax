@@ -185,7 +185,31 @@ const partCommodity: Record<string, string> = {
   "p-2030": "aluminium enclosures", "p-2040": "copper components", "p-2050": "plastics",
 };
 
-export const parts: Part[] = [...coreParts, ...tailParts].map((p) => ({ ...p, commodity: partCommodity[p.id] ?? "standard parts" }));
+// New parts identified in the planned variants below: no supplier and no quote yet, only a
+// target price from engineering. They appear on the "New parts" page for the pricing agent.
+const newParts: Part[] = [
+  { id: "p-4001", partNumber: "VM-4001", name: "Smart-grid gateway module (SG-Ready, Modbus)", commodity: "electronics", targetPrice: 145 },
+  { id: "p-4002", partNumber: "VM-4002", name: "Wi-Fi/LTE connectivity board", commodity: "electronics", targetPrice: 62 },
+  { id: "p-4003", partNumber: "VM-4003", name: "Acoustic fan shroud (silent mode)", commodity: "plastics", targetPrice: 38 },
+  { id: "p-4004", partNumber: "VM-4004", name: "Hydraulic buffer tank 50 l", commodity: "sheet metal", targetPrice: 210 },
+  { id: "p-4005", partNumber: "VM-4005", name: "Aerosol fire suppression unit", commodity: "safety components", targetPrice: 95 },
+].map(({ targetPrice, ...p }) => ({
+  ...p,
+  supplierId: "",
+  price: targetPrice,
+  priceType: "target",
+  status: "new",
+  newPart: true,
+  abcClass: "B",
+  critical: false,
+  materials: [],
+  lastReviewed: null,
+}));
+
+export const parts: Part[] = [
+  ...[...coreParts, ...tailParts].map((p) => ({ ...p, commodity: partCommodity[p.id] ?? "standard parts" })),
+  ...newParts,
+];
 
 // quantities of the tail per unit (deterministic, 1-8)
 const tailBom = (offset: number, count: number) =>
@@ -214,11 +238,14 @@ export const variants: Variant[] = [
   { id: "v-hx-pro", productId: "prd-hx12", name: "HX-12 Pro (16 kW)", salesPrice: 16900, annualUnits: 300, labourCost: 1150, overheadPct: 0.08, bom: [{ partId: "p-1002", qty: 1 }, ...hxCommon, { partId: "p-1140", qty: 1 }, { partId: "p-1150", qty: 1 }] },
   { id: "v-bs-home", productId: "prd-bs10", name: "BS-10 Home 10 kWh", salesPrice: 9200, annualUnits: 1200, labourCost: 420, overheadPct: 0.07, bom: [{ partId: "p-2001", qty: 1 }, { partId: "p-2010", qty: 1 }, { partId: "p-2020", qty: 1 }, { partId: "p-2030", qty: 1 }, { partId: "p-2040", qty: 1 }, { partId: "p-2050", qty: 1 }, ...tailBom(5, 18)] },
   { id: "v-bs-com", productId: "prd-bs10", name: "BS-10 Commercial 20 kWh", salesPrice: 14500, annualUnits: 400, labourCost: 560, overheadPct: 0.07, bom: [{ partId: "p-2001", qty: 2 }, { partId: "p-2010", qty: 1 }, { partId: "p-2020", qty: 1 }, { partId: "p-2030", qty: 1 }, { partId: "p-2040", qty: 2 }, { partId: "p-2050", qty: 1 }, ...tailBom(5, 18)] },
+  // Planned variants (2027) with new parts that still need suppliers and quotes
+  { id: "v-hx-smart", productId: "prd-hx12", name: "HX-12 Smart Grid (planned 2027)", status: "planned", salesPrice: 15900, annualUnits: 400, labourCost: 1040, overheadPct: 0.08, bom: [{ partId: "p-1001", qty: 1 }, ...hxCommon, { partId: "p-1140", qty: 1 }, { partId: "p-4001", qty: 1 }, { partId: "p-4002", qty: 1 }, { partId: "p-4003", qty: 1 }, { partId: "p-4004", qty: 1 }] },
+  { id: "v-bs-xl", productId: "prd-bs10", name: "BS-10 Commercial 30 kWh (planned 2027)", status: "planned", salesPrice: 19900, annualUnits: 150, labourCost: 640, overheadPct: 0.07, bom: [{ partId: "p-2001", qty: 3 }, { partId: "p-2010", qty: 1 }, { partId: "p-2020", qty: 1 }, { partId: "p-2030", qty: 1 }, { partId: "p-2040", qty: 3 }, { partId: "p-2050", qty: 1 }, { partId: "p-4005", qty: 1 }, ...tailBom(5, 18)] },
 ];
 
 export const products: Product[] = [
-  { id: "prd-hx12", name: "Heat pump HX-12", description: "Air-to-water heat pump for commercial buildings, 12–16 kW", variantIds: ["v-hx-std", "v-hx-plus", "v-hx-pro"] },
-  { id: "prd-bs10", name: "Battery storage BS-10", description: "LFP home and commercial energy storage system", variantIds: ["v-bs-home", "v-bs-com"] },
+  { id: "prd-hx12", name: "Heat pump HX-12", description: "Air-to-water heat pump for commercial buildings, 12–16 kW", variantIds: ["v-hx-std", "v-hx-plus", "v-hx-pro", "v-hx-smart"] },
+  { id: "prd-bs10", name: "Battery storage BS-10", description: "LFP home and commercial energy storage system", variantIds: ["v-bs-home", "v-bs-com", "v-bs-xl"] },
 ];
 
 const daysAgo = (d: number, h = 9) => {

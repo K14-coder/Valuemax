@@ -20,6 +20,7 @@ import type {
 // - KV_REST_API_* / UPSTASH_REDIS_REST_*: Upstash over REST,
 // - otherwise process memory (resets on restart, not shared between instances).
 
+/** A supplier quote for one part, recorded from a mail ("New Supplier Quotes"). */
 export type Offer = {
   id: string;
   createdAt: string;
@@ -29,6 +30,10 @@ export type Offer = {
   unitPrice: number;
   leadTimeWeeks: number | null;
   mailId: string;
+  enquiryId?: string | null; // the RFQ / enquiry this quote answers
+  // missing = pending (quotes recorded before the sync feature)
+  status?: "pending" | "synced" | "dismissed" | "superseded";
+  syncedAt?: string | null;
 };
 
 type Collections = {
@@ -47,6 +52,9 @@ type Collections = {
 export type CollectionName = keyof Collections;
 
 const SEED_VERSION = "3";
+// Bumped when seed rows are added. Adds only what is missing and keeps all existing data
+// (runs, mail, quotes), unlike a SEED_VERSION bump, which resets everything.
+const ADDITIONS_VERSION = "1";
 const PREFIX = "valuemax:";
 
 interface Backend {
@@ -230,12 +238,37 @@ async function writeSeed() {
   await backend.put("variants", byId(seed.variants));
   await backend.put("inbox", byId(seed.inbox));
   await backend.setMeta("seed", SEED_VERSION);
+  await backend.setMeta("additions", ADDITIONS_VERSION);
+}
+
+async function addMissingSeedRows() {
+  for (const [col, rows] of [
+    ["materials", seed.materials],
+    ["suppliers", seed.suppliers],
+    ["parts", seed.parts],
+    ["variants", seed.variants],
+  ] as const) {
+    const have = await backend.getAll(col);
+    const missing = Object.fromEntries(rows.filter((r) => !(r.id in have)).map((r) => [r.id, r]));
+    await backend.put(col, missing);
+  }
+  const products = (await backend.getAll("products")) as Record<string, Product>;
+  const merged: Record<string, Product> = {};
+  for (const p of seed.products) {
+    const cur = products[p.id];
+    if (!cur) merged[p.id] = p;
+    else if (p.variantIds.some((v) => !cur.variantIds.includes(v)))
+      merged[p.id] = { ...cur, variantIds: [...cur.variantIds, ...p.variantIds.filter((v) => !cur.variantIds.includes(v))] };
+  }
+  await backend.put("products", merged);
+  await backend.setMeta("additions", ADDITIONS_VERSION);
 }
 
 async function ensureSeeded() {
   if (seeding) return seeding;
   seeding = (async () => {
     if ((await backend.getMeta("seed")) !== SEED_VERSION) await writeSeed();
+    else if ((await backend.getMeta("additions")) !== ADDITIONS_VERSION) await addMissingSeedRows();
   })();
   try {
     await seeding;

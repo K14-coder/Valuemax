@@ -1,7 +1,7 @@
 import "server-only";
 import { annualPartVolume, assess, type CostWorld, variantCost } from "./costing";
 import { db, newId, nowIso } from "./store";
-import type { CostChange, DetectedChange } from "./types";
+import type { CostChange, DetectedChange, Part, PriceType } from "./types";
 
 // Service layer that plays the role of valuemize, the system of record.
 // The MCP server (/api/mcp) and the agent both call these functions, so the
@@ -151,6 +151,99 @@ export async function applyCostChange(id: string) {
     if (p) await db.put("parts", { ...p, price: Math.round(cc.newValue * 100) / 100 });
   }
   await db.put("costChanges", { ...cc, status: "applied" });
+}
+
+// --- Pricing of new parts (the MCP tools get_product_variants, get_parts_for_product_variant,
+// update_part_variant_price) ---
+
+/** get_product_variants: all product variants, with how many of their parts are new (not priced yet). */
+export async function getProductVariants(productId?: string) {
+  const [w, products] = await Promise.all([loadWorld(), db.all("products")]);
+  const productName = new Map(products.map((p) => [p.id, p.name]));
+  return w.variants
+    .filter((v) => !productId || v.productId === productId)
+    .map((v) => {
+      const parts = v.bom.map((l) => w.parts.get(l.partId)).filter((p): p is Part => Boolean(p));
+      return {
+        variantId: v.id,
+        name: v.name,
+        productId: v.productId,
+        productName: productName.get(v.productId) ?? v.productId,
+        status: v.status ?? "active",
+        annualUnits: v.annualUnits,
+        partCount: parts.length,
+        newPartCount: parts.filter((p) => p.status === "new").length,
+      };
+    });
+}
+
+/** get_parts_for_product_variant: the variant's parts with price, price type and sourcing status. */
+export async function getPartsForProductVariant(variantId: string) {
+  const [w, suppliers] = await Promise.all([loadWorld(), db.all("suppliers")]);
+  const v = w.variants.find((x) => x.id === variantId);
+  if (!v) return null;
+  const sup = new Map(suppliers.map((s) => [s.id, s.name]));
+  const vol = annualPartVolume(w);
+  return {
+    variant: { id: v.id, name: v.name, productId: v.productId, status: v.status ?? "active", annualUnits: v.annualUnits },
+    parts: v.bom.map((l) => {
+      const p = w.parts.get(l.partId)!;
+      return {
+        partId: p.id,
+        partNumber: p.partNumber,
+        name: p.name,
+        qtyPerUnit: l.qty,
+        price: p.price,
+        priceType: p.priceType ?? "standard",
+        status: p.status ?? "active",
+        supplier: p.supplierId ? (sup.get(p.supplierId) ?? p.supplierId) : null,
+        commodity: p.commodity,
+        annualVolume: vol.get(p.id) ?? 0,
+      };
+    }),
+  };
+}
+
+export const PRICE_TYPES: PriceType[] = ["quote", "target", "standard", "contract"];
+
+/**
+ * update_part_variant_price: set a part's price and price type in valuemize. A quote for a new
+ * part also makes the quoting supplier the part's supplier and marks the part as priced.
+ * The change is recorded in cost tracking as applied.
+ */
+export async function updatePartVariantPrice(args: {
+  partId: string;
+  price: number;
+  priceType: PriceType;
+  supplierId?: string | null;
+  source?: string;
+}) {
+  if (!Number.isFinite(args.price) || args.price <= 0) throw new Error("price must be a positive number");
+  if (!PRICE_TYPES.includes(args.priceType)) throw new Error(`priceType must be one of ${PRICE_TYPES.join(", ")}`);
+  const p = await db.get("parts", args.partId);
+  if (!p) throw new Error(`Part ${args.partId} not found`);
+  const price = Math.round(args.price * 100) / 100;
+  const updated: Part = {
+    ...p,
+    price,
+    priceType: args.priceType,
+    priceUpdatedAt: nowIso(),
+    ...(p.status === "new" && args.priceType === "quote" ? { status: "active" as const } : {}),
+    ...(!p.supplierId && args.supplierId ? { supplierId: args.supplierId } : {}),
+  };
+  await db.put("parts", updated);
+  await db.put("costChanges", {
+    id: newId("cc"),
+    createdAt: nowIso(),
+    runId: null,
+    target: { kind: "part", partId: p.id },
+    oldValue: p.price,
+    newValue: price,
+    changePct: p.price ? price / p.price - 1 : 0,
+    source: args.source ?? `Price update (${args.priceType})`,
+    status: "applied",
+  });
+  return { partId: p.id, partNumber: p.partNumber, oldPrice: p.price, newPrice: price, priceType: args.priceType, status: updated.status ?? "active" };
 }
 
 export async function catalogForPrompt() {

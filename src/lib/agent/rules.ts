@@ -216,3 +216,36 @@ export function rulesFollowUp(partName: string, current: number, offers: { suppl
     best,
   };
 }
+
+/** Pricing agent fallback: requests for quotation for a new part to known suppliers of its commodity. */
+export function rulesRfqs(part: Part, suppliers: Supplier[], annualVolume: number, usedIn: string[]): EnquiryDraft[] {
+  return suppliers
+    .filter((s) => s.commodities.includes(part.commodity))
+    .sort((a, b) => Number(b.existing) - Number(a.existing))
+    .slice(0, 3)
+    .map((s) => ({
+      supplierId: s.id,
+      supplierName: s.name,
+      email: s.email,
+      newSupplier: !s.existing,
+      subject: `Request for quotation: ${part.partNumber} ${part.name}`,
+      body: `Dear ${s.name} team,
+
+we are preparing a new product variant (${usedIn.join(", ")}) and are looking for a supplier for the following part:
+
+Part: ${part.partNumber} – ${part.name}
+Annual volume: approx. ${annualVolume.toLocaleString("en")} pieces
+Start of delivery: Q2 2027
+
+Could you please send us your quotation, quoting the part number, with:
+- unit price at this volume,
+- price validity and minimum order quantity,
+- lead time.
+
+Drawings and specifications are available on request under NDA.
+
+Kind regards
+Cost Management`,
+      reasoning: `${s.existing ? "Existing supplier" : "Supplier candidate"} for ${part.commodity}.`,
+    }));
+}

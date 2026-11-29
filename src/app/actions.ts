@@ -7,6 +7,7 @@ import { autoProcessNewMail } from "@/lib/agent/auto";
 import { createRun, executeRun } from "@/lib/agent/pipeline";
 import { db, newId, nowIso, resetDemoData } from "@/lib/store";
 import { applyCostChange } from "@/lib/valuemize";
+import { dismissQuote, setAutoSyncQuotes, syncAllQuotes, syncQuote } from "@/lib/quotes";
 import { canSendTestMail, deliver, disconnect, mailboxStatus, sendTestMail, syncInbox } from "@/lib/mail/mailbox";
 import { requireMailboxUser } from "@/lib/session";
 
@@ -216,6 +217,47 @@ export async function dismissChange(id: string) {
   if (!c || c.status !== "scenario") return;
   await db.put("costChanges", { ...c, status: "dismissed" });
   revalidatePath("/costs");
+}
+
+// --- New parts and supplier quotes ---
+
+/** "Request Quotes / Start Pricing Agent" for one or more new parts. */
+export async function requestQuotes(partIds: string[]) {
+  const parts = await db.all("parts");
+  const ids = partIds.filter((id) => parts.some((p) => p.id === id && p.status === "new"));
+  if (!ids.length) redirect("/new-parts");
+  const run = await createRun({ kind: "pricing", partIds: ids });
+  startRun(run);
+  redirect(`/runs/${run.id}`);
+}
+
+/** "Request Quotes for All Parts": every new part no request has been sent for yet. */
+export async function requestQuotesForAll() {
+  const [parts, outbox] = await Promise.all([db.all("parts"), db.all("outbox")]);
+  const requested = new Set(outbox.filter((o) => o.status === "sent").map((o) => o.partId));
+  await requestQuotes(parts.filter((p) => p.status === "new" && !requested.has(p.id)).map((p) => p.id));
+}
+
+export async function syncQuoteAction(id: string) {
+  await syncQuote(id);
+  revalidatePath("/quotes");
+  revalidatePath("/new-parts");
+}
+
+export async function syncAllQuotesAction() {
+  await syncAllQuotes();
+  revalidatePath("/quotes");
+  revalidatePath("/new-parts");
+}
+
+export async function dismissQuoteAction(id: string) {
+  await dismissQuote(id);
+  revalidatePath("/quotes");
+}
+
+export async function setAutoSyncQuotesAction(on: boolean) {
+  await setAutoSyncQuotes(on);
+  revalidatePath("/quotes");
 }
 
 export async function resetDemo() {

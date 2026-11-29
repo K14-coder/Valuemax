@@ -3,17 +3,20 @@ import { annualPartVolume, assess, type Assessment, eur, pct } from "../costing"
 import { simulatedMarket } from "../seed";
 import { db, newId, nowIso } from "../store";
 import type { AgentRun, DetectedChange, OutboxMail, Recommendation, RunStep, RunTrigger, StepKey } from "../types";
+import { deliver, mailboxStatus } from "../mail/mailbox";
+import { onQuoteRecorded } from "../quotes";
 import { catalogForPrompt, loadWorld, recordCostChanges } from "../valuemize";
 import {
   claudeDecide,
   claudeDetect,
   claudeMarketCheck,
+  claudeNewPartSourcing,
   claudeSupplierResearch,
   describeClaudeError,
   hasClaude,
 } from "./llm";
 import { budgetStatus, BudgetExceededError } from "./budget";
-import { rulesDecide, rulesDetect, rulesEnquiries, rulesFollowUp } from "./rules";
+import { rulesDecide, rulesDetect, rulesEnquiries, rulesFollowUp, rulesRfqs } from "./rules";
 import type { DecideResult, DetectResult, EnquiryDraft } from "./schemas";
 
 // The five-step workflow from the design: Detect -> Map -> Assess -> Decide -> Follow up.
@@ -97,6 +100,7 @@ export async function executeRun(runId: string) {
   try {
     if (run.trigger.kind === "mail") await mailFlow(ctx, run.trigger.mailId);
     else if (run.trigger.kind === "manual") await manualFlow(ctx, run.trigger.productId);
+    else if (run.trigger.kind === "pricing") await pricingFlow(ctx, run.trigger.partIds);
     await ctx.finish();
   } catch (e) {
     console.error("[valuemax] run failed", runId, e);
@@ -276,20 +280,33 @@ async function followUpOffer(
       suppliers.find((s) => s.email.toLowerCase() === fromEmail.toLowerCase()) ??
       (enquiry?.supplierId ? suppliers.find((s) => s.id === enquiry.supplierId) : undefined) ??
       null;
-    await db.put("offers", {
+    const quote = {
       id: newId("off"), createdAt: nowIso(), partId: part.id, supplierId: supplier?.id ?? null,
-      supplierName: supplier?.name ?? fromName, unitPrice: offer.unitPrice, leadTimeWeeks: offer.leadTimeWeeks, mailId,
-    });
+      supplierName: supplier?.name ?? enquiry?.toName ?? fromName, unitPrice: offer.unitPrice, leadTimeWeeks: offer.leadTimeWeeks, mailId,
+      enquiryId: enquiry?.id ?? null, status: "pending" as const,
+    };
+    await db.put("offers", quote);
     // link the reply to the enquiry it answers
     if (enquiry) await db.put("outbox", { ...enquiry, replyMailId: mailId, updatedAt: nowIso() });
     const m = await db.get("inbox", mailId);
     if (m && enquiry) await db.put("inbox", { ...m, relatedEnquiryId: enquiry.id });
 
-    const offers = (await db.all("offers")).filter((o) => o.partId === part.id);
+    const isNewPart = part.status === "new";
+    // hand the quote to "New Supplier Quotes" (synced to valuemize right away if that is switched on)
+    const autoSynced = await onQuoteRecorded(quote);
+    const offers = (await db.all("offers")).filter((o) => o.partId === part.id && o.status !== "dismissed");
     const w = await loadWorld();
     const vol = annualPartVolume(w).get(part.id) ?? 0;
     const cmp = rulesFollowUp(`${part.partNumber} ${part.name}`, part.price, offers, vol);
-    if (cmp.best && cmp.saving > 1000) {
+    const best = [...offers].sort((a, b) => a.unitPrice - b.unitPrice)[0];
+    const quoteNote = autoSynced
+      ? ` Synced to valuemize automatically (price type "quote").`
+      : " Waiting on the New Supplier Quotes page.";
+    const summary = isNewPart
+      ? `${offers.length} quote(s) for new part ${part.partNumber} ${part.name}. Best: ${best.supplierName} at ${eur(best.unitPrice, 2)} (target ${eur(part.price, 2)})${best.leadTimeWeeks ? `, ${best.leadTimeWeeks} weeks lead time` : ""}.${quoteNote}`
+      : cmp.summary + quoteNote;
+    // a new part has no current price to renegotiate; its quotes are handled on the quotes page
+    if (!isNewPart && cmp.best && cmp.saving > 1000) {
       const variant = w.variants.find((v) => v.bom.some((l) => l.partId === part.id));
       await db.put("recommendations", {
         id: newId("rec"), createdAt: nowIso(), runId: ctx.run.id, productId: variant?.productId ?? "", variantId: null,
@@ -301,7 +318,7 @@ async function followUpOffer(
       });
     }
     return {
-      summary: cmp.summary,
+      summary,
       data: { partId: part.id, currentPrice: part.price, annualVolume: vol, offers, enquiryId: enquiry?.id ?? null },
       value: null,
     };
@@ -312,4 +329,94 @@ function labelKind(k: string) {
   return (
     { price_notice: "Price notice", quote: "Quote", market_news: "Market news", supplier_offer: "Supplier offer", irrelevant: "Not relevant", unknown: "Unknown" } as Record<string, string>
   )[k] ?? k;
+}
+
+/**
+ * Pricing agent for new parts ("Request Quotes"): load the parts from valuemize, find suppliers
+ * (Claude with web search; otherwise known suppliers of the same commodity) and send each a
+ * request for quotation. The cost manager's click on "Request Quotes" is the approval, so the
+ * requests are sent right away: in test mode to our own mailbox, and without a mailbox they are
+ * only marked as sent. Quotes that come back are matched to the part by the follow-up step.
+ */
+async function pricingFlow(ctx: RunCtx, partIds: string[]) {
+  const w = await loadWorld();
+  const vol = annualPartVolume(w);
+  const usedIn = (id: string) => w.variants.filter((v) => v.bom.some((l) => l.partId === id)).map((v) => v.name);
+
+  const parts = await ctx.step("detect", async () => {
+    const list = partIds.map((id) => w.parts.get(id)).filter((p): p is NonNullable<typeof p> => Boolean(p) && p!.status === "new");
+    return {
+      summary: list.length
+        ? `${list.length} new part(s) from valuemize (get_parts_for_product_variant): ${list.map((p) => `${p.partNumber} ${p.name}`).join(", ")}.`
+        : "None of the selected parts still needs a quote.",
+      data: { kind: "pricing", parts: list.map((p) => ({ partId: p.id, partNumber: p.partNumber, name: p.name, commodity: p.commodity, targetPrice: p.price, annualVolume: vol.get(p.id) ?? 0, usedIn: usedIn(p.id) })) },
+      value: list,
+    };
+  });
+  if (!parts.length) {
+    await ctx.skip(["map", "assess", "decide", "follow_up"], "Nothing to do.");
+    return;
+  }
+  await ctx.skip(["map", "assess"], "Not needed: new parts have no current cost to recalculate.");
+
+  const drafts = await ctx.step<OutboxMail[]>("decide", async () => {
+    const suppliers = await db.all("suppliers");
+    const outbox: OutboxMail[] = [];
+    for (const part of parts) {
+      const annualVolume = vol.get(part.id) ?? 0;
+      const rfqs = await ctx.claudeOr(
+        () => claudeNewPartSourcing({ part, annualVolume, usedIn: usedIn(part.id), knownSuppliers: suppliers }),
+        () => rulesRfqs(part, suppliers, annualVolume, usedIn(part.id)),
+      );
+      for (const e of rfqs)
+        outbox.push({
+          id: newId("out"), createdAt: nowIso(), updatedAt: nowIso(), runId: ctx.run.id, partId: part.id,
+          supplierId: e.supplierId, to: e.email, toName: e.supplierName, subject: e.subject, body: e.body,
+          reasoning: `Request for quotation for new part ${part.partNumber}. ${e.newSupplier ? "New supplier candidate. " : ""}${e.reasoning}`,
+          status: "draft",
+        });
+    }
+    if (outbox.length) await db.put("outbox", ...outbox);
+    const per = parts.map(
+      (p) =>
+        `${p.partNumber}: ${
+          outbox.filter((o) => o.partId === p.id).map((o) => o.toName).join(", ") ||
+          (ctx.run.mode === "claude" && !ctx.budgetHit
+            ? "no supplier found"
+            : `no known supplier for ${p.commodity} (the Claude pricing agent searches the web for one)`)
+        }`,
+    );
+    return { summary: `${outbox.length} request(s) for quotation prepared. ${per.join("; ")}.`, data: { outboxIds: outbox.map((o) => o.id) }, value: outbox };
+  });
+
+  await ctx.step("follow_up", async () => {
+    const mailbox = await mailboxStatus();
+    let sent = 0;
+    const failed: string[] = [];
+    for (const m of drafts) {
+      if (!mailbox.connected) {
+        await db.put("outbox", { ...m, status: "sent", sentAt: nowIso(), updatedAt: nowIso() });
+        sent++;
+        continue;
+      }
+      try {
+        const delivery = await deliver(m);
+        await db.put("outbox", { ...m, status: "sent", sentAt: nowIso(), delivery, sendError: null, updatedAt: nowIso() });
+        sent++;
+      } catch (e) {
+        await db.put("outbox", { ...m, sendError: e instanceof Error ? e.message : "Sending failed.", updatedAt: nowIso() });
+        failed.push(m.toName);
+      }
+    }
+    const how = !mailbox.connected
+      ? "marked as sent (no mailbox connected, nothing left Valuemax)"
+      : mailbox.liveSend
+        ? `e-mailed to the suppliers from ${mailbox.email}`
+        : `e-mailed in test mode to ${mailbox.email}`;
+    return {
+      summary: `${sent} request(s) ${how}.${failed.length ? ` ${failed.length} not sent (${failed.join(", ")}): fix the address in the outbox and approve.` : ""} Quotes that come back are matched to the part and listed under New Supplier Quotes.`,
+      data: { sent, failed },
+      value: null,
+    };
+  });
 }

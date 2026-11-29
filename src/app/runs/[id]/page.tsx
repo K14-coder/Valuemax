@@ -16,6 +16,15 @@ const STEP_META: Record<StepKey, { n: number; title: string; what: string }> = {
   follow_up: { n: 5, title: "Follow up", what: "monitor supplier replies and compare offers" },
 };
 
+// a pricing run (Request Quotes for new parts) uses three of the steps
+const PRICING_STEP_META: Record<StepKey, { n: number; title: string; what: string }> = {
+  detect: { n: 1, title: "New parts", what: "load the parts and volumes from valuemize via MCP" },
+  map: { n: 2, title: "Map", what: "not used for new parts" },
+  assess: { n: 3, title: "Assess", what: "not used for new parts" },
+  decide: { n: 4, title: "Find suppliers", what: "research suppliers and write requests for quotation" },
+  follow_up: { n: 5, title: "Send requests", what: "e-mail the requests; quotes are matched when they come back" },
+};
+
 export default async function RunPage({ params }: PageProps<"/runs/[id]">) {
   const { id } = await params;
   const run = await db.get("runs", id);
@@ -47,17 +56,19 @@ export default async function RunPage({ params }: PageProps<"/runs/[id]">) {
       <ol className="space-y-4">
         {run.steps.map((s) => (
           <li key={s.key}>
-            <StepCard step={s}>
-              {s.status === "done" && s.key === "detect" && <DetectView data={s.data} />}
+            <StepCard step={s} meta={run.trigger.kind === "pricing" ? PRICING_STEP_META : STEP_META}>
+              {s.status === "done" && s.key === "detect" && run.trigger.kind === "pricing" && <PricingPartsView data={s.data} />}
+              {s.status === "done" && s.key === "detect" && run.trigger.kind !== "pricing" && <DetectView data={s.data} />}
               {s.status === "done" && s.key === "map" && <MapView data={s.data} />}
               {s.status === "done" && s.key === "assess" && <AssessView data={s.data} />}
               {s.status === "done" && s.key === "decide" && (
                 <DecideView
                   recs={recs.filter((r) => r.runId === run.id && (s.data as { recommendationIds?: string[] })?.recommendationIds?.includes(r.id))}
                   drafts={outbox.filter((o) => (s.data as { outboxIds?: string[] })?.outboxIds?.includes(o.id))}
+                  draftsTitle={run.trigger.kind === "pricing" ? "Requests for quotation (see the outbox)" : undefined}
                 />
               )}
-              {s.status === "done" && s.key === "follow_up" && <FollowUpView data={s.data} partName={(id: string) => partById.get(id)?.name ?? id} />}
+              {s.status === "done" && s.key === "follow_up" && run.trigger.kind !== "pricing" && <FollowUpView data={s.data} partName={(id: string) => partById.get(id)?.name ?? id} />}
             </StepCard>
           </li>
         ))}
@@ -66,8 +77,8 @@ export default async function RunPage({ params }: PageProps<"/runs/[id]">) {
   );
 }
 
-function StepCard({ step, children }: { step: RunStep; children?: React.ReactNode }) {
-  const m = STEP_META[step.key];
+function StepCard({ step, meta, children }: { step: RunStep; meta: typeof STEP_META; children?: React.ReactNode }) {
+  const m = meta[step.key];
   const dot = {
     pending: "bg-line text-muted",
     running: "bg-warn text-white animate-pulse",
@@ -111,6 +122,22 @@ function Table({ head, rows }: { head: string[]; rows: React.ReactNode[][] }) {
         </tbody>
       </table>
     </div>
+  );
+}
+
+function PricingPartsView({ data }: { data: unknown }) {
+  const d = data as { parts?: { partId: string; partNumber: string; name: string; targetPrice: number; annualVolume: number; usedIn: string[] }[] } | undefined;
+  if (!d?.parts?.length) return null;
+  return (
+    <Table
+      head={["Part", "Target price", "Volume / year", "Used in"]}
+      rows={d.parts.map((p) => [
+        <span key="p" className="font-medium">{p.partNumber} {p.name}</span>,
+        eur(p.targetPrice, 2),
+        p.annualVolume.toLocaleString("en"),
+        <span key="u" className="text-muted">{p.usedIn.join(", ")}</span>,
+      ])}
+    />
   );
 }
 
@@ -183,7 +210,15 @@ function AssessView({ data }: { data: unknown }) {
   );
 }
 
-function DecideView({ recs, drafts }: { recs: { id: string; title: string; reasoning: string; costImpactPerYear: number; type: string }[]; drafts: { id: string; toName: string; subject: string }[] }) {
+function DecideView({
+  recs,
+  drafts,
+  draftsTitle = "Enquiry drafts in the outbox (awaiting approval)",
+}: {
+  recs: { id: string; title: string; reasoning: string; costImpactPerYear: number; type: string }[];
+  drafts: { id: string; toName: string; subject: string }[];
+  draftsTitle?: string;
+}) {
   return (
     <div className="space-y-3">
       {recs.length > 0 && (
@@ -201,7 +236,7 @@ function DecideView({ recs, drafts }: { recs: { id: string; title: string; reaso
       )}
       {drafts.length > 0 && (
         <div className="rounded-lg border border-line px-4 py-3 text-sm">
-          <div className="mb-1 font-medium">Enquiry drafts in the outbox (awaiting approval)</div>
+          <div className="mb-1 font-medium">{draftsTitle}</div>
           <ul className="list-inside list-disc text-muted">
             {drafts.map((d) => (
               <li key={d.id}>

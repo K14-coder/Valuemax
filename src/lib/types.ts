@@ -13,12 +13,19 @@ export type Material = {
 
 export type MaterialContent = { materialId: string; qty: number }; // qty in material unit per part
 
+/** valuemize price types: quote = supplier offer, target = planning/target price, standard, contract. */
+export type PriceType = "quote" | "target" | "standard" | "contract";
+
 export type Part = {
   id: string;
   partNumber: string;
   name: string;
-  supplierId: string;
-  price: number; // EUR purchase price per piece
+  supplierId: string; // "" while a new part has no supplier yet
+  price: number; // EUR purchase price per piece (for a new part: its target price until quoted)
+  priceType?: PriceType; // missing = standard
+  status?: "new" | "active"; // new = identified in a product variant, not yet sourced/priced
+  newPart?: boolean; // introduced with a planned variant; stays true after it is priced
+  priceUpdatedAt?: string | null;
   abcClass: "A" | "B" | "C";
   critical: boolean; // single source / long lead time / safety relevant
   commodity: string; // purchasing category, e.g. "copper components"
@@ -42,6 +49,7 @@ export type Variant = {
   id: string;
   productId: string;
   name: string;
+  status?: "active" | "planned"; // planned = not in series production yet (no effect on cost impacts)
   salesPrice: number; // EUR per unit
   annualUnits: number;
   labourCost: number; // EUR per unit (in-house assembly)
@@ -146,6 +154,7 @@ export type RunStep = {
 
 export type RunTrigger =
   | { kind: "mail"; mailId: string }
+  | { kind: "pricing"; partIds: string[] } // pricing agent: request quotes for new parts
   | { kind: "manual"; productId: string }
   | { kind: "web"; query: string };
 

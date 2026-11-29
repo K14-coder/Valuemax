@@ -8,6 +8,7 @@ export function runTitle(r: AgentRun, mails: Map<string, InboxMail>, products: M
     return m ? `Mail: ${m.subject}` : "Mail";
   }
   if (r.trigger.kind === "manual") return `Market check: ${products.get(r.trigger.productId)?.name ?? r.trigger.productId}`;
+  if (r.trigger.kind === "pricing") return `Pricing agent: quotes for ${r.trigger.partIds.length} new part${r.trigger.partIds.length === 1 ? "" : "s"}`;
   return `Web: ${r.trigger.query}`;
 }
 

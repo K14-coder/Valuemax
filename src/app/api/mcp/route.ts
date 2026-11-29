@@ -3,13 +3,17 @@ import { z } from "zod";
 import {
   getBom,
   getPart,
+  getPartsForProductVariant,
   getProduct,
+  getProductVariants,
   listMaterials,
+  PRICE_TYPES,
   listProducts,
   listSuppliers,
   recalculate,
   recordCostChanges,
   searchParts,
+  updatePartVariantPrice,
 } from "@/lib/valuemize";
 import { db } from "@/lib/store";
 
@@ -98,6 +102,40 @@ const handler = createMcpHandler(
       "get_cost_changes",
       { title: "Cost tracking", description: "Recorded cost changes (scenario, applied, dismissed).", inputSchema: z.object({}) },
       async () => json((await db.all("costChanges")).sort((a, b) => b.createdAt.localeCompare(a.createdAt))),
+    );
+    server.registerTool(
+      "get_product_variants",
+      {
+        title: "Get product variants",
+        description: "Product variants from valuemize (active and planned), with how many of their parts are new and still need suppliers and prices.",
+        inputSchema: z.object({ productId: z.string().optional().describe("Only this product's variants") }),
+      },
+      async ({ productId }) => json(await getProductVariants(productId)),
+    );
+    server.registerTool(
+      "get_parts_for_product_variant",
+      {
+        title: "Get parts for product variant",
+        description: "The parts of one product variant with quantity, price, price type, supplier and status (new = not yet priced).",
+        inputSchema: z.object({ variantId: z.string() }),
+      },
+      async ({ variantId }) => json(await getPartsForProductVariant(variantId)),
+    );
+    server.registerTool(
+      "update_part_variant_price",
+      {
+        title: "Update part price",
+        description:
+          "Set a part's price in valuemize with its price type (quote = supplier offer, target, standard, contract). A quote for a new part marks it as priced. Recorded in cost tracking.",
+        inputSchema: z.object({
+          partId: z.string(),
+          price: z.number().positive().describe("EUR per piece"),
+          priceType: z.enum(PRICE_TYPES as [string, ...string[]]),
+          supplierId: z.string().optional().describe("Quoting supplier; becomes the supplier of a new part"),
+          source: z.string().optional(),
+        }),
+      },
+      async (a) => json(await updatePartVariantPrice({ ...a, priceType: a.priceType as (typeof PRICE_TYPES)[number] })),
     );
   },
   { serverInfo: { name: "valuemize-mock", version: "0.1.0" } },

@@ -32,9 +32,19 @@ Triggers: a mail in the mailbox ("Run agent on this mail", or "Process N new" fo
 
 The control flow is plain code (`pipeline.ts`); Claude (`claude-opus-5-5`) is called inside individual steps with structured outputs. Without `ANTHROPIC_API_KEY` every step runs a deterministic rule-based fallback (`rules.ts`), so the whole app works offline. The banner at the top of the app shows which mode is active.
 
+## Pricing new parts
+
+1. valuemize has new parts in product variants (here: the planned variants "HX-12 Smart Grid" and "BS-10 Commercial 30 kWh", parts VM-4001 to VM-4005 with only a target price).
+2. **New parts** lists them, loaded through `get_product_variants` and `get_parts_for_product_variant`.
+3. **Request Quotes / Start Pricing Agent** (per part, or **Request Quotes for All Parts**) starts the pricing agent: it finds up to 3 suppliers per part (Claude with web search; without Claude, the known suppliers of that commodity) and e-mails each a request for quotation. The click is the approval, so the requests are sent right away; in test mode they go to the Valuemax mailbox itself.
+4. The mailbox is checked every 30 minutes. A reply with a price is recognised as a quote, matched to its part and listed under **Supplier quotes**.
+5. With **Automatically Sync Quotes to Valuemize** on, a quote is written to valuemize at once if it is the lowest for its part so far; otherwise quotes wait for **Sync** or **Sync All Quotes** (the lowest pending quote per part, never replacing a lower price already synced). Syncing calls `update_part_variant_price` with price type "quote"; for a new part the quoting supplier becomes its supplier and the part counts as priced.
+
+Planned variants are not in series production, so price notices don't count them in cost impacts.
+
 ## valuemize (mock) and the MCP server
 
-valuemize is the system of record. Here it is mocked with illustrative, made-up data (`src/lib/seed.ts`: two products, five variants, 63 parts, 20 suppliers; supplier addresses use reserved `.example` domains) behind a service layer (`src/lib/valuemize.ts`). The same functions are exposed over MCP at **`/api/mcp`** (Streamable HTTP): `list_products`, `get_product`, `get_bom`, `search_parts`, `get_part`, `list_materials`, `list_suppliers`, `recalculate`, `record_cost_change`, `get_cost_changes`. When `MCP_TOKEN` is set, clients must send `Authorization: Bearer <token>`. To connect the real valuemize, replace the service layer.
+valuemize is the system of record. Here it is mocked with illustrative, made-up data (`src/lib/seed.ts`: two products, five variants in production plus two planned ones, 68 parts of which 5 are new, 20 suppliers; supplier addresses use reserved `.example` domains) behind a service layer (`src/lib/valuemize.ts`). The same functions are exposed over MCP at **`/api/mcp`** (Streamable HTTP): `list_products`, `get_product`, `get_bom`, `search_parts`, `get_part`, `list_materials`, `list_suppliers`, `recalculate`, `record_cost_change`, `get_cost_changes`, and for pricing new parts `get_product_variants`, `get_parts_for_product_variant` and `update_part_variant_price` (price + price type: quote, target, standard, contract). `update_part_variant_price` changes master data, so set `MCP_TOKEN` before giving the endpoint to anyone. When `MCP_TOKEN` is set, clients must send `Authorization: Bearer <token>`. To connect the real valuemize, replace the service layer.
 
 ## Project layout
 

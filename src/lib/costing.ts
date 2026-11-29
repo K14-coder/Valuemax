@@ -133,7 +133,8 @@ export type Assessment = {
 
 export function assess(changes: DetectedChange[], w: CostWorld): Assessment {
   const o = overridesFrom(changes);
-  const vol = annualPartVolume(w);
+  // volumes from variants in series production only (planned variants don't count yet)
+  const vol = annualPartVolume({ ...w, variants: w.variants.filter((v) => v.status !== "planned") });
   const parts: PartImpact[] = affectedPartIds(changes, w)
     .map((id) => w.parts.get(id)!)
     .filter(Boolean)
@@ -159,7 +160,8 @@ export function assess(changes: DetectedChange[], w: CostWorld): Assessment {
 
   const touched = new Set(parts.map((p) => p.partId));
   const variants: VariantImpact[] = w.variants
-    .filter((v) => v.bom.some((l) => touched.has(l.partId)))
+    // planned variants are not in series production yet, so price signals don't hit them
+    .filter((v) => v.status !== "planned" && v.bom.some((l) => touched.has(l.partId)))
     .map((v) => {
       const before = variantCost(v, w);
       const after = variantCost(v, w, o);

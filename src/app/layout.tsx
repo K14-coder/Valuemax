@@ -31,17 +31,22 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   // signed-out visitors only ever see the login page (the proxy redirects everything else)
   if (authEnabled() && !session) return html(<main className="mx-auto max-w-xl px-4 py-10">{children}</main>);
 
-  const [inbox, outbox, recs, mailbox, budget] = await Promise.all([
+  const [inbox, outbox, recs, mailbox, budget, parts, offers] = await Promise.all([
     db.all("inbox"),
     db.all("outbox"),
     db.all("recommendations"),
     mailboxStatus(),
     budgetStatus(),
+    db.all("parts"),
+    db.all("offers"),
   ]);
+  const requested = new Set(outbox.filter((o) => o.status === "sent").map((o) => o.partId));
   const counts = {
     "/inbox": inbox.filter((m) => !m.processed).length,
     "/outbox": outbox.filter((m) => m.status === "draft").length,
     "/recommendations": recs.filter((r) => r.status === "open").length,
+    "/new-parts": parts.filter((p) => p.status === "new" && !requested.has(p.id)).length,
+    "/quotes": offers.filter((o) => (o.status ?? "pending") === "pending").length,
   };
   const claude = hasClaude();
   return html(
