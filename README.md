@@ -32,6 +32,10 @@ Triggers: a mail in the mailbox ("Run agent on this mail", or "Process N new" fo
 
 The control flow is plain code (`pipeline.ts`); Claude (`claude-opus-5-5`) is called inside individual steps with structured outputs. Without `ANTHROPIC_API_KEY` every step runs a deterministic rule-based fallback (`rules.ts`), so the whole app works offline. The banner at the top of the app shows which mode is active.
 
+## Pitch video voice-over
+
+`node scripts/voiceover.mjs voices` and `node scripts/voiceover.mjs generate --voice <id>` turn the texts in `video/voiceover/scenes.json` into MP3s with ElevenLabs (`video/voiceover/out/`, not committed). The key goes in `video/.env.elevenlabs` (ignored by Git), never in the repo or a chat.
+
 ## Pricing new parts
 
 1. valuemize has new parts in product variants (here: the planned variants "HX-12 Smart Grid" and "BS-10 Commercial 30 kWh", parts VM-4001 to VM-4005 with only a target price).
