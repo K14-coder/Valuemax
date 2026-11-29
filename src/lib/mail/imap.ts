@@ -30,6 +30,7 @@ function providerFor(address: string): string | null {
 }
 
 export type ImapConfig = {
+  provider: string | null;
   address: string;
   user: string;
   pass: string;
@@ -44,12 +45,14 @@ export function imapConfig(): ImapConfig | null {
   if (!pass) return null;
   const address = process.env.MAILBOX_ADDRESS?.trim().toLowerCase();
   if (!address || !address.includes("@")) throw new Error("MAIL_PASSWORD is set but MAILBOX_ADDRESS is missing.");
-  const preset = PRESETS[providerFor(address) ?? ""];
+  const provider = providerFor(address);
+  const preset = PRESETS[provider ?? ""];
   const imapHost = process.env.MAIL_IMAP_HOST?.trim() || preset?.imap.host;
   const smtpHost = process.env.MAIL_SMTP_HOST?.trim() || preset?.smtp.host;
   if (!imapHost || !smtpHost)
     throw new Error(`Unknown mail provider for ${address}: set MAIL_PROVIDER (gmail, infomaniak, gmx) or MAIL_IMAP_HOST and MAIL_SMTP_HOST.`);
   return {
+    provider,
     address,
     user: process.env.MAIL_USER?.trim() || address,
     pass,
@@ -60,6 +63,23 @@ export function imapConfig(): ImapConfig | null {
 }
 
 export const imapConfigured = () => Boolean(process.env.MAIL_PASSWORD);
+
+/** Turn IMAP/SMTP login failures into something the person fixing the settings can act on. */
+export function explainMailError(e: unknown, c: ImapConfig): Error {
+  const err = e as { authenticationFailed?: boolean; serverResponseCode?: string; code?: string; responseText?: string; message?: string };
+  const authFailed = err?.authenticationFailed || err?.serverResponseCode === "AUTHENTICATIONFAILED" || err?.code === "EAUTH";
+  if (authFailed) {
+    const gmail = c.provider === "gmail";
+    return new Error(
+      gmail
+        ? `Gmail rejected the login for ${c.user}. MAIL_PASSWORD must be a Gmail app password (Google account → Security → 2-Step Verification → App passwords), not the normal account password.`
+        : `The mail server rejected the login for ${c.user}. Check MAIL_PASSWORD (and MAIL_USER if the login name differs from the address).`,
+    );
+  }
+  if (err?.code === "ENOTFOUND" || err?.code === "ECONNREFUSED" || err?.code === "ETIMEDOUT")
+    return new Error(`Could not reach the mail server (${err.code}). Check MAIL_PROVIDER or MAIL_IMAP_HOST / MAIL_SMTP_HOST.`);
+  return new Error(err?.responseText || err?.message || "Mail server error.");
+}
 
 // only for the local test server's self-signed certificate; ignored in production
 const insecureTls = () =>
@@ -116,7 +136,11 @@ export async function parseInboxMessage(source: Buffer, address: string, uid: nu
 /** Messages in INBOX from the last `days` days that are addressed (To or Cc) to MAILBOX_ADDRESS. */
 export async function imapFetchRecent(c: ImapConfig, days: number, max = 50): Promise<FetchedMail[]> {
   const imap = client(c);
-  await imap.connect();
+  try {
+    await imap.connect();
+  } catch (e) {
+    throw explainMailError(e, c);
+  }
   const out: FetchedMail[] = [];
   try {
     const lock = await imap.getMailboxLock("INBOX");
@@ -158,7 +182,11 @@ export async function smtpSend(c: ImapConfig, m: { to: string; toName: string; s
     auth: { user: c.user, pass: c.pass },
     tls: insecureTls(),
   });
-  await smtp.sendMail({ envelope: { from: c.address, to: [m.to] }, raw });
+  try {
+    await smtp.sendMail({ envelope: { from: c.address, to: [m.to] }, raw });
+  } catch (e) {
+    throw explainMailError(e, c);
+  }
   if (!c.savesSent) await fileInSent(c, raw).catch((e) => console.error("[valuemax] could not file sent mail", e));
   return messageId;
 }

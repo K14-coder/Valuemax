@@ -107,4 +107,13 @@ test("test mode sends from and to the Valuemax address only, and the reply is ma
     delete process.env.MAIL_LIVE_SEND;
   }
   assert.equal(received.length, 1, "nothing else was sent");
+
+  // a wrong password is explained, not reported as a bare "Command failed"
+  const savedPass = process.env.MAIL_PASSWORD;
+  process.env.MAIL_PASSWORD = "the-normal-account-password";
+  try {
+    await assert.rejects(mb.deliver(enquiry), /must be a Gmail app password/);
+  } finally {
+    process.env.MAIL_PASSWORD = savedPass;
+  }
 });
