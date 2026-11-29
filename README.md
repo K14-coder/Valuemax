@@ -131,8 +131,9 @@ npm run build
 |---|---|
 | Hosting | Vercel project `valuemax`, deploys automatically from `main` |
 | Storage | Redis (free plan), connected |
-| Team sign-in | E-mail login links; on once `AUTH_ALLOWED_EMAILS` is set |
-| Mailbox | Not set up yet: needs a mailbox with IMAP/SMTP and an app password (below) |
+| Team sign-in | On: e-mail login links for the 4 addresses in `AUTH_ALLOWED_EMAILS` (ask the owner to be added) |
+| Mailbox | valuemax2026@gmail.com over IMAP/SMTP, test mode (enquiries only reach the mailbox itself) |
+| Mail sync | Every 30 minutes (GitHub Actions) plus daily (Vercel Cron); `/api/mail/sync` requires `CRON_SECRET`, set in both Vercel and the GitHub repo secrets |
 | Password (`APP_PASSWORD`) | Off |
 | Claude key | Set in Vercel as `ANTRHOPIC_API_KEY` (this spelling is accepted alongside `ANTHROPIC_API_KEY`) |
 | Claude spend cap | CHF 5 per day (`CLAUDE_DAILY_BUDGET_CHF`), shown in the sidebar |
