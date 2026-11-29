@@ -3,12 +3,17 @@
 //
 //   node scripts/voiceover.mjs voices                       list the account's voices
 //   node scripts/voiceover.mjs generate --voice <id>         write video/voiceover/out/*.mp3
-//        [--model eleven_multilingual_v2|eleven_v4] [--speed 1.0] [--only scene5-demo]
+//        [--model eleven_v4|eleven_multilingual_v2] [--speed 1.0] [--stability 0.5] [--style 0]
+//        [--pause 0.6] [--only scene5-demo] [--tag alice]
+//
+// Each paragraph (blank-line separated) is its own request, with the paragraphs around it sent
+// as context so the intonation carries over; ffmpeg joins them with a short pause.
 //
 // The API key is read from video/.env.elevenlabs (ELEVENLABS_API_KEY=...), which Git ignores,
 // or from the ELEVENLABS_API_KEY environment variable. It is never printed.
 
 import { execFileSync } from "node:child_process";
+import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -79,34 +84,80 @@ function seconds(file) {
   }
 }
 
+async function speak(key, voice, model, settings, text, previous, next) {
+  const res = await fetch(`${API}/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_128`, {
+    method: "POST",
+    headers: { "xi-api-key": key, "Content-Type": "application/json", Accept: "audio/mpeg" },
+    body: JSON.stringify({
+      text,
+      model_id: model,
+      voice_settings: settings,
+      ...(previous ? { previous_text: previous } : {}),
+      ...(next ? { next_text: next } : {}),
+    }),
+  });
+  if (!res.ok) throw new Error(await apiError(res));
+  return Buffer.from(await res.arrayBuffer());
+}
+
+/** Join MP3 parts with `pause` seconds of silence between them (ffmpeg re-encodes to one clean file). */
+function join(parts, pause, file) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "voiceover-"));
+  try {
+    const silence = path.join(dir, "pause.mp3");
+    execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono", "-t", String(pause), "-b:a", "128k", silence]);
+    const list = [];
+    parts.forEach((buf, i) => {
+      const f = path.join(dir, `part${i}.mp3`);
+      fs.writeFileSync(f, buf);
+      if (i) list.push(`file '${silence}'`);
+      list.push(`file '${f}'`);
+    });
+    fs.writeFileSync(path.join(dir, "list.txt"), list.join("\n"));
+    execFileSync("ffmpeg", ["-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", path.join(dir, "list.txt"), "-ac", "1", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "128k", file]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 async function generate() {
   const key = apiKey();
   const voice = arg("voice");
   if (!voice) fail("Pass --voice <voice id> (see: node scripts/voiceover.mjs voices).");
-  const model = arg("model", "eleven_multilingual_v2");
-  const speed = Number(arg("speed", "1"));
+  const model = arg("model", "eleven_v4");
+  const settings = {
+    stability: Number(arg("stability", "0.5")),
+    similarity_boost: 0.75,
+    style: Number(arg("style", "0")),
+    use_speaker_boost: true,
+    speed: Number(arg("speed", "1")),
+  };
+  const pause = Number(arg("pause", "0.6"));
   const only = arg("only");
+  const tag = arg("tag");
   const { files } = JSON.parse(fs.readFileSync(scenesFile, "utf8"));
   fs.mkdirSync(outDir, { recursive: true });
 
   for (const f of files.filter((x) => !only || x.id === only)) {
     // bracketed numbers are still open in the business case
-    const text = f.text.replace(/\[[^\]]*\]/g, "to be filled");
-    const res = await fetch(`${API}/v1/text-to-speech/${encodeURIComponent(voice)}?output_format=mp3_44100_128`, {
-      method: "POST",
-      headers: { "xi-api-key": key, "Content-Type": "application/json", Accept: "audio/mpeg" },
-      body: JSON.stringify({
-        text,
-        model_id: model,
-        voice_settings: { stability: 0.5, similarity_boost: 0.75, style: 0, use_speaker_boost: true, speed },
-      }),
-    });
-    if (!res.ok) fail(`${f.id}: ${await apiError(res)}`);
-    const file = path.join(outDir, `${f.id}.mp3`);
-    fs.writeFileSync(file, Buffer.from(await res.arrayBuffer()));
+    const paras = f.text
+      .replace(/\[[^\]]*\]/g, "to be filled")
+      .split(/\n\s*\n/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const parts = [];
+    for (let i = 0; i < paras.length; i++) {
+      try {
+        parts.push(await speak(key, voice, model, settings, paras.at(i), paras.at(i - 1) && i > 0 ? paras.at(i - 1) : null, paras.at(i + 1) ?? null));
+      } catch (e) {
+        fail(`${f.id}, paragraph ${i + 1}: ${e.message}${model !== "eleven_multilingual_v2" ? " (try --model eleven_multilingual_v2)" : ""}`);
+      }
+    }
+    const file = path.join(outDir, `${f.id}${tag ? `.${tag}` : ""}.mp3`);
+    join(parts, pause, file);
     const s = seconds(file);
     const fit = f.target_seconds ? (s <= f.target_seconds ? `fits ${f.target_seconds} s` : `${Math.round(s - f.target_seconds)} s too long for ${f.target_seconds} s`) : "";
-    console.log(`${path.relative(root, file)}  ${s.toFixed(1)} s  ${fit}`);
+    console.log(`${path.relative(root, file)}  ${s.toFixed(1)} s, ${paras.length} paragraphs, ${model}  ${fit}`);
   }
 }
 
