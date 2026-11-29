@@ -1,0 +1,32 @@
+# Fetches new mail into Valuemax every 30 minutes; the app then analyses it in the background.
+# GitHub may start scheduled jobs 10-20 minutes late. "Run workflow" on the Actions tab runs it now.
+name: Mail sync
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: mail-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Sync the Valuemax mailbox
+        env:
+          APP_URL: ${{ vars.APP_URL || 'https://valuemax-five.vercel.app' }}
+          # optional; must match CRON_SECRET in Vercel if that is set
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          auth=()
+          if [ -n "$CRON_SECRET" ]; then auth=(-H "Authorization: Bearer $CRON_SECRET"); fi
+          body=$(curl -sS --max-time 120 -w '\n%{http_code}' "${auth[@]}" "$APP_URL/api/mail/sync")
+          code=$(echo "$body" | tail -n1)
+          echo "$body" | head -n -1
+          test "$code" = "200"

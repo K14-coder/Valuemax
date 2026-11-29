@@ -110,7 +110,7 @@ npm run build
 - The Claude path has not been run end to end yet; until `ANTHROPIC_API_KEY` is set, the live demo uses the rule-based fallback.
 - The free Redis plan has no persistence: if the database restarts, the app reseeds the demo data.
 - Several runs flagging the same part can create duplicate outbox drafts.
-- The mailbox syncs automatically only once a day (the limit of Vercel's Hobby plan); use **Sync now** on the Mailbox page in between. Synced mail is not processed automatically: click **Process N new**.
+- The mailbox is checked every 30 minutes by a GitHub Actions job (`.github/workflows/mail-sync.yml`; GitHub may start it 10-20 minutes late), plus Vercel's daily cron and **Sync now**. New mail is then analysed by the agent automatically, one mail at a time; each mail once (a failed run is not retried; use **Run agent again**). Enquiries still need a person's approval. The job uses about 1,500 of GitHub's 2,000 free Actions minutes per month for private repos.
 - The demo parts and suppliers are made up, so real supplier mail will rarely match a part number until real valuemize data is connected.
 - In rule-based mode, enquiry text says "announced price change" even when the trigger was a market check.
 

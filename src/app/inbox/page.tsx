@@ -132,8 +132,8 @@ function MailboxCard({ status, mailError }: { status: MailboxStatus; mailError: 
                 <Badge tone={status.liveSend ? "green" : "warn"}>{status.liveSend ? "Live sending" : "Test mode"}</Badge>
               </div>
               <div className="mt-1 text-muted">
-                {status.provider === "imap" ? "Set up in Vercel (IMAP/SMTP)" : `Connected by ${status.connectedBy}`} · last sync {status.lastSyncAt ? `${fmtDate(status.lastSyncAt)} (${status.lastSyncResult})` : "never"}. Syncs
-                automatically once a day.
+                {status.provider === "imap" ? "Set up in Vercel (IMAP/SMTP)" : `Connected by ${status.connectedBy}`} · last sync {status.lastSyncAt ? `${fmtDate(status.lastSyncAt)} (${status.lastSyncResult})` : "never"}. Checked
+                every 30 minutes; new mail is analysed by the agent automatically.
                 {!status.liveSend && " Approved enquiries go to this mailbox, not to suppliers, until live sending is switched on."}
               </div>
             </>

@@ -3,6 +3,7 @@
 import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { autoProcessNewMail } from "@/lib/agent/auto";
 import { createRun, executeRun } from "@/lib/agent/pipeline";
 import { db, newId, nowIso, resetDemoData } from "@/lib/store";
 import { applyCostChange } from "@/lib/valuemize";
@@ -94,6 +95,8 @@ export async function syncMailbox() {
   await requireMailboxUser();
   try {
     await syncInbox();
+    // analyse the new mail in the background, as the scheduled sync does
+    after(() => autoProcessNewMail().catch((e) => console.error("[valuemax] auto-process", e)));
   } catch (e) {
     console.error("[valuemax] mail sync", e);
     redirect(`/inbox?mailError=${encodeURIComponent(`Sync failed: ${e instanceof Error ? e.message : "unknown error"}`)}`);
