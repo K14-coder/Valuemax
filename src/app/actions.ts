@@ -6,6 +6,8 @@ import { revalidatePath } from "next/cache";
 import { createRun, executeRun } from "@/lib/agent/pipeline";
 import { db, newId, nowIso, resetDemoData } from "@/lib/store";
 import { applyCostChange } from "@/lib/valuemize";
+import { deliver, disconnect, mailboxStatus, syncInbox } from "@/lib/mail/mailbox";
+import { requireMailboxUser } from "@/lib/session";
 
 function startRun(run: Awaited<ReturnType<typeof createRun>>) {
   // Respond immediately; the workflow continues in the background and the
@@ -61,23 +63,48 @@ export async function updateDraft(formData: FormData) {
   revalidatePath("/outbox");
 }
 
-/** Approve a draft. It is marked as sent inside Valuemax only: no e-mail leaves the platform. */
+/**
+ * Approve a draft. With a connected mailbox it is really sent (to our own address while test
+ * mode is on); without one it is only marked as sent inside Valuemax.
+ */
 export async function approveDraft(id: string, formData?: FormData) {
   const m = await db.get("outbox", id);
   if (!m || m.status !== "draft") return;
   // keep any unsaved edits from the draft form
-  const field = (k: string, fallback: string) => (formData?.get(k) as string | null) ?? fallback;
-  await db.put("outbox", {
-    ...m,
-    to: field("to", m.to),
-    subject: field("subject", m.subject),
-    body: field("body", m.body),
-    status: "sent",
-    sentAt: nowIso(),
-    updatedAt: nowIso(),
-  });
+  const field = (k: string, fallback: string) => ((formData?.get(k) as string | null) ?? fallback).trim();
+  const edited = { ...m, to: field("to", m.to), subject: field("subject", m.subject), body: field("body", m.body), updatedAt: nowIso() };
+
+  const mailbox = await mailboxStatus();
+  if (mailbox.connected) {
+    await requireMailboxUser();
+    try {
+      const delivery = await deliver(edited);
+      await db.put("outbox", { ...edited, status: "sent", sentAt: nowIso(), delivery, sendError: null });
+    } catch (e) {
+      await db.put("outbox", { ...edited, sendError: e instanceof Error ? e.message : "Sending failed." });
+    }
+  } else {
+    await db.put("outbox", { ...edited, status: "sent", sentAt: nowIso() });
+  }
   revalidatePath("/outbox");
   revalidatePath("/");
+}
+
+export async function syncMailbox() {
+  await requireMailboxUser();
+  try {
+    await syncInbox();
+  } catch (e) {
+    console.error("[valuemax] mail sync", e);
+    redirect(`/inbox?syncError=${encodeURIComponent(e instanceof Error ? e.message : "Sync failed.")}`);
+  }
+  redirect("/inbox");
+}
+
+export async function disconnectMailbox() {
+  await requireMailboxUser();
+  await disconnect();
+  redirect("/inbox");
 }
 
 export async function discardDraft(id: string) {

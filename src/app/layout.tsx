@@ -2,6 +2,9 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Nav } from "@/components/nav";
 import { hasClaude, MODEL } from "@/lib/agent/llm";
+import { authEnabled } from "@/lib/auth";
+import { mailboxStatus } from "@/lib/mail/mailbox";
+import { getSession } from "@/lib/session";
 import { db, storageKind } from "@/lib/store";
 import "./globals.css";
 
@@ -18,16 +21,28 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
-  const [inbox, outbox, recs] = await Promise.all([db.all("inbox"), db.all("outbox"), db.all("recommendations")]);
+  const session = await getSession();
+  const html = (body: React.ReactNode) => (
+    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
+      <body className="min-h-full">{body}</body>
+    </html>
+  );
+  // signed-out visitors only ever see the login page (the proxy redirects everything else)
+  if (authEnabled() && !session) return html(<main className="mx-auto max-w-xl px-4 py-10">{children}</main>);
+
+  const [inbox, outbox, recs, mailbox] = await Promise.all([
+    db.all("inbox"),
+    db.all("outbox"),
+    db.all("recommendations"),
+    mailboxStatus(),
+  ]);
   const counts = {
     "/inbox": inbox.filter((m) => !m.processed).length,
     "/outbox": outbox.filter((m) => m.status === "draft").length,
     "/recommendations": recs.filter((r) => r.status === "open").length,
   };
   const claude = hasClaude();
-  return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}>
-      <body className="min-h-full">
+  return html(
         <div className="flex min-h-screen flex-col md:flex-row">
           <aside className="bg-charcoal px-4 py-4 text-white md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:py-6">
             <div className="mb-4 flex items-center gap-2 px-2 md:mb-8">
@@ -46,7 +61,22 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
               <div>
                 Storage: <span className={storageKind === "redis" ? "text-emerald-300" : "text-amber-300"}>{storageKind === "redis" ? "Redis" : "in-memory"}</span>
               </div>
-              <div>E-mail: outbox only, nothing is sent</div>
+              <div>
+                E-mail:{" "}
+                {mailbox.connected ? (
+                  <span className={mailbox.liveSend ? "text-emerald-300" : "text-amber-300"}>
+                    {mailbox.email} ({mailbox.liveSend ? "live sending" : "test mode"})
+                  </span>
+                ) : (
+                  <span>outbox only, nothing is sent</span>
+                )}
+              </div>
+              {session && (
+                <form action="/api/auth/logout" method="post" className="flex flex-wrap items-center gap-x-2 pt-2">
+                  <span className="truncate text-white/70">{session.email}</span>
+                  <button className="text-white/50 underline hover:text-white">Sign out</button>
+                </form>
+              )}
             </div>
           </aside>
           <main className="min-w-0 flex-1 px-4 py-6 md:px-10 md:py-8">
@@ -57,8 +87,6 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             )}
             {children}
           </main>
-        </div>
-      </body>
-    </html>
+        </div>,
   );
 }

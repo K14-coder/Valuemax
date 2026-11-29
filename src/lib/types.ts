@@ -81,6 +81,8 @@ export type InboxMail = {
   processed: boolean;
   runId?: string | null;
   relatedEnquiryId?: string | null; // set when this mail answers an outbox enquiry
+  source?: "demo" | "outlook"; // outlook = synced from the connected mailbox
+  conversationId?: string | null; // Outlook conversation, used to match replies to enquiries
 };
 
 export type OutboxStatus = "draft" | "approved" | "sent" | "discarded";
@@ -98,8 +100,16 @@ export type OutboxMail = {
   body: string;
   reasoning: string; // why the agent wants to send this
   status: OutboxStatus;
-  sentAt?: string | null; // simulated send time (never actually delivered)
+  sentAt?: string | null;
   replyMailId?: string | null;
+  // set when the enquiry really went out through the connected mailbox
+  delivery?: {
+    mode: "test" | "live"; // test = delivered to our own mailbox instead of the supplier
+    deliveredTo: string;
+    conversationId: string;
+    internetMessageId: string;
+  } | null;
+  sendError?: string | null;
 };
 
 export type RecommendationType =

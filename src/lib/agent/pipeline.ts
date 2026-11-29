@@ -236,15 +236,28 @@ async function followUpOffer(
   offer: { partId: string; unitPrice: number; leadTimeWeeks: number | null },
 ) {
   await ctx.step("follow_up", async () => {
-    const [part, suppliers, outbox] = await Promise.all([db.get("parts", offer.partId), db.all("suppliers"), db.all("outbox")]);
+    const [part, suppliers, outbox, mail] = await Promise.all([
+      db.get("parts", offer.partId),
+      db.all("suppliers"),
+      db.all("outbox"),
+      db.get("inbox", mailId),
+    ]);
     if (!part) throw new Error("Offered part not found");
-    const supplier = suppliers.find((s) => s.email.toLowerCase() === fromEmail.toLowerCase()) ?? null;
+    // A reply synced from Outlook is linked to its enquiry by conversation (in test mode it
+    // comes from our own address); otherwise match by part and sender address.
+    const linked = mail?.relatedEnquiryId ? outbox.find((o) => o.id === mail.relatedEnquiryId) : undefined;
+    const enquiry =
+      (linked?.partId === part.id ? linked : undefined) ??
+      outbox.find((o) => o.partId === part.id && o.to.toLowerCase() === fromEmail.toLowerCase() && o.status === "sent");
+    const supplier =
+      suppliers.find((s) => s.email.toLowerCase() === fromEmail.toLowerCase()) ??
+      (enquiry?.supplierId ? suppliers.find((s) => s.id === enquiry.supplierId) : undefined) ??
+      null;
     await db.put("offers", {
       id: newId("off"), createdAt: nowIso(), partId: part.id, supplierId: supplier?.id ?? null,
       supplierName: supplier?.name ?? fromName, unitPrice: offer.unitPrice, leadTimeWeeks: offer.leadTimeWeeks, mailId,
     });
     // link the reply to the enquiry it answers
-    const enquiry = outbox.find((o) => o.partId === part.id && o.to.toLowerCase() === fromEmail.toLowerCase() && o.status === "sent");
     if (enquiry) await db.put("outbox", { ...enquiry, replyMailId: mailId, updatedAt: nowIso() });
     const m = await db.get("inbox", mailId);
     if (m && enquiry) await db.put("inbox", { ...m, relatedEnquiryId: enquiry.id });

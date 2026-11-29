@@ -57,6 +57,7 @@ interface Backend {
   clear(cols: string[]): Promise<void>;
   getMeta(key: string): Promise<string | null>;
   setMeta(key: string, value: string): Promise<void>;
+  delMeta(key: string): Promise<void>;
 }
 
 function redisFromEnv(): Redis | null {
@@ -84,10 +85,15 @@ class RedisBackend implements Backend {
     if (cols.length) await this.r.del(...cols.map((c) => PREFIX + c));
   }
   async getMeta(key: string) {
-    return (await this.r.get<string>(PREFIX + "meta:" + key)) ?? null;
+    // the Upstash client JSON-parses values on read ("3" comes back as 3), so normalise to a string
+    const v = await this.r.get(PREFIX + "meta:" + key);
+    return v == null ? null : typeof v === "string" ? v : JSON.stringify(v);
   }
   async setMeta(key: string, value: string) {
     await this.r.set(PREFIX + "meta:" + key, value);
+  }
+  async delMeta(key: string) {
+    await this.r.del(PREFIX + "meta:" + key);
   }
 }
 
@@ -133,6 +139,9 @@ class TcpRedisBackend implements Backend {
   async setMeta(key: string, value: string) {
     await (await this.client()).set(PREFIX + "meta:" + key, value);
   }
+  async delMeta(key: string) {
+    await (await this.client()).del(PREFIX + "meta:" + key);
+  }
 }
 
 type MemState = { data: Map<string, Map<string, unknown>>; meta: Map<string, string> };
@@ -170,6 +179,9 @@ class MemoryBackend implements Backend {
   }
   async setMeta(key: string, value: string) {
     this.s.meta.set(key, value);
+  }
+  async delMeta(key: string) {
+    this.s.meta.delete(key);
   }
 }
 
@@ -236,6 +248,21 @@ export const db = {
   async del(col: CollectionName, id: string) {
     await ensureSeeded();
     await backend.del(col, id);
+  },
+};
+
+/** Settings that survive "Reset demo data" (e.g. the mailbox connection). Values are JSON. */
+export const kv = {
+  async get<T>(key: string): Promise<T | null> {
+    const v = await backend.getMeta("kv:" + key);
+    return v == null ? null : ((JSON.parse(v) as { v: T }).v ?? null);
+  },
+  async set(key: string, value: unknown) {
+    // wrapped in an object so every backend round-trips it the same way
+    await backend.setMeta("kv:" + key, JSON.stringify({ v: value }));
+  },
+  async del(key: string) {
+    await backend.delMeta("kv:" + key);
   },
 };
 

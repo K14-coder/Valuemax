@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { addInboundMail, processAllNew, processMail } from "../actions";
+import { addInboundMail, disconnectMailbox, processAllNew, processMail, syncMailbox } from "../actions";
 import { Submit } from "@/components/submit";
 import { Badge, btn, Card, Empty, fmtDate, PageHeader } from "@/components/ui";
+import { mailboxStatus, type MailboxStatus } from "@/lib/mail/mailbox";
 import { db } from "@/lib/store";
 import type { InboxMail } from "@/lib/types";
 
@@ -18,8 +19,9 @@ function KindBadge({ mail }: { mail: InboxMail }) {
 }
 
 export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
-  const { id } = await searchParams;
-  const mails = (await db.all("inbox")).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
+  const { id, syncError } = await searchParams;
+  const [all, mailbox] = await Promise.all([db.all("inbox"), mailboxStatus()]);
+  const mails = all.sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
   const selected = mails.find((m) => m.id === id) ?? mails[0];
   const unprocessed = mails.filter((m) => !m.processed).length;
 
@@ -27,7 +29,11 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
     <>
       <PageHeader
         title="Operator mailbox"
-        subtitle="Price notices, quotes, market news and supplier replies. In production this is the Outlook mailbox; here incoming mail is seeded or added below."
+        subtitle={
+          mailbox.connected
+            ? `Price notices, quotes, market news and supplier replies from ${mailbox.email}, plus the demo mails.`
+            : "Price notices, quotes, market news and supplier replies. Connect the Outlook mailbox below, or add a mail by hand."
+        }
         actions={
           unprocessed > 0 && (
             <form action={processAllNew}>
@@ -36,6 +42,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
           )
         }
       />
+      <MailboxCard status={mailbox} syncError={typeof syncError === "string" ? syncError : null} />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-2">
           {mails.length ? (
@@ -49,7 +56,10 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
                     </div>
                     <div className="mt-0.5 flex items-center justify-between gap-2">
                       <span className="truncate text-sm text-muted">{m.subject}</span>
-                      <KindBadge mail={m} />
+                      <span className="flex shrink-0 gap-1">
+                        {m.source === "outlook" && <Badge tone="neutral">Outlook</Badge>}
+                        <KindBadge mail={m} />
+                      </span>
                     </div>
                   </Link>
                 </li>
@@ -107,5 +117,59 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
         </div>
       </div>
     </>
+  );
+}
+
+function MailboxCard({ status, syncError }: { status: MailboxStatus; syncError: string | null }) {
+  return (
+    <Card className="mb-6">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+        <div className="min-w-0 text-sm">
+          {status.connected ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">Outlook: {status.email}</span>
+                <Badge tone={status.liveSend ? "green" : "warn"}>{status.liveSend ? "Live sending" : "Test mode"}</Badge>
+              </div>
+              <div className="mt-1 text-muted">
+                Connected by {status.connectedBy} · last sync {status.lastSyncAt ? `${fmtDate(status.lastSyncAt)} (${status.lastSyncResult})` : "never"}. Syncs
+                automatically once a day.
+                {!status.liveSend && " Approved enquiries go to this mailbox, not to suppliers, until live sending is switched on."}
+              </div>
+            </>
+          ) : status.available ? (
+            <>
+              <div className="font-semibold">No mailbox connected</div>
+              <div className="mt-1 text-muted">
+                Connect the shared Outlook mailbox to import real mail and send approved enquiries. On Microsoft&apos;s page, pick the mailbox account
+                (not your own) and grant access. Valuemax never sees its password.
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="font-semibold">Real mailbox unavailable</div>
+              <div className="mt-1 text-muted">{status.reason}</div>
+            </>
+          )}
+          {syncError && <div className="mt-2 rounded-lg border border-bad/30 bg-bad-soft px-3 py-2 text-bad">Sync failed: {syncError}</div>}
+        </div>
+        {status.connected ? (
+          <div className="flex gap-2">
+            <form action={syncMailbox}>
+              <Submit className={btn.primary} pendingText="Syncing…">Sync now</Submit>
+            </form>
+            <form action={disconnectMailbox}>
+              <Submit className={btn.danger} pendingText="Disconnecting…">Disconnect</Submit>
+            </form>
+          </div>
+        ) : (
+          status.available && (
+            <a href="/api/auth/login?purpose=mailbox&next=/inbox" className={btn.primary}>
+              Connect Outlook mailbox
+            </a>
+          )
+        )}
+      </div>
+    </Card>
   );
 }

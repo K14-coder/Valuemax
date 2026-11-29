@@ -2,7 +2,7 @@
 
 A working prototype of the **AI cost agent on the valuemize MCP**: it reads the operator mailbox and market prices, maps every price signal to the bills of materials, recalculates each product variant, recommends actions and drafts supplier enquiries.
 
-**No e-mail ever leaves the platform.** Supplier enquiries go to an in-app **outbox**, where the cost manager edits, approves ("mark sent") or discards them. Supplier replies can be simulated to exercise the follow-up step.
+Supplier enquiries go to an in-app **outbox**, where the cost manager edits, approves or discards them. **Nothing is sent without a human approving it.** Without a connected mailbox, approving only marks the enquiry as sent and supplier replies can be simulated. With the Outlook mailbox connected, Valuemax imports real mail and sends approved enquiries; in test mode (the default) they go to our own mailbox instead of the supplier.
 
 **Live demo:** https://valuemax-five.vercel.app (public, no password).
 
@@ -43,6 +43,9 @@ src/
   app/                 Next.js pages (dashboard, inbox, outbox, runs, recommendations,
                        products, costs, mcp) and server actions (actions.ts)
   app/api/mcp/         MCP server
+  app/api/auth/        Microsoft sign-in and mailbox connection (OAuth callback)
+  app/api/mail/sync/   mailbox sync (daily Vercel Cron, see vercel.json)
+  app/login/           sign-in page
   components/          shared UI
   lib/
     agent/pipeline.ts  the five-step workflow
@@ -53,8 +56,12 @@ src/
     valuemize.ts       mock valuemize service layer
     seed.ts            demo data
     store.ts           storage (Redis or in-memory)
-  proxy.ts             optional password gate (APP_PASSWORD)
-tests/                 rule and cost-engine tests
+    auth.ts, session.ts  team sign-in (allowlist, signed session cookie)
+    crypto.ts          cookie signing, token encryption
+    mail/microsoft.ts  Microsoft OAuth and Graph mail API
+    mail/mailbox.ts    connected mailbox: sync, send, test mode
+  proxy.ts             sign-in gate (and optional APP_PASSWORD)
+tests/                 rule, cost-engine, sign-in and mailbox tests
 ```
 
 ## Run locally
@@ -84,20 +91,25 @@ npm run build
 - Work on a branch and open a pull request; run the checks above before asking for review.
 - Merging to `main` deploys to production automatically. If a build fails, the previous version stays live.
 - The Vercel project is on the Hobby plan. For a private repo, Vercel only deploys commits authored by the project owner, so pushes from other team members do not get preview URLs, and the owner should do the merge (a merge commit, not a squash, so the owner is the author). Moving the project to a Vercel Pro team lifts this.
-- Secrets (`ANTHROPIC_API_KEY`, `APP_PASSWORD`, `MCP_TOKEN`, `REDIS_URL`) live only in the Vercel project settings, never in the repo.
+- Secrets (`ANTHROPIC_API_KEY`, `MS_CLIENT_SECRET`, `MCP_TOKEN`, `REDIS_URL` and the others in `.env.example`) live only in the Vercel project settings, never in the repo. Never put a mailbox password anywhere: the mailbox is connected through Microsoft's sign-in page.
 
 ## Safety
 
 - Mail and web content are treated as untrusted data in every prompt; the Detect step has no tools.
-- The only tool that "writes" outward is `draft_enquiry`, which only creates outbox drafts. A human approves each one, and approval never sends anything.
+- The only tool that "writes" outward is `draft_enquiry`, which only creates outbox drafts. A human approves each one; only then is it sent, and only through the connected mailbox.
+- The real mailbox only works while team sign-in is on, so a public deployment can never expose it.
+- Test mode is the default: approved enquiries go to our own mailbox, marked `[TEST for supplier@…]`. Only `MAIL_LIVE_SEND=true` in Vercel sends to suppliers, and reserved demo addresses (`*.example`) are always refused.
+- Mailbox tokens are stored encrypted in Redis. Valuemax never sees the mailbox password.
 - Cost changes are recorded as scenarios; the cost manager applies them to master data on the Cost tracking page.
-- The app has an optional password gate: set `APP_PASSWORD` to require it. The live demo is public for now; set a password before adding `ANTHROPIC_API_KEY`, or anyone with the link can trigger paid Claude runs. `MCP_TOKEN` protects the MCP endpoint, which the password does not cover.
+- Until team sign-in is on, the live demo is public. Turn sign-in on (or set the optional `APP_PASSWORD`) before adding `ANTHROPIC_API_KEY`, or anyone with the link can trigger paid Claude runs. `MCP_TOKEN` protects the MCP endpoint, which neither gate covers.
 
 ## Known limitations
 
 - The Claude path has not been run end to end yet; until `ANTHROPIC_API_KEY` is set, the live demo uses the rule-based fallback.
 - The free Redis plan has no persistence: if the database restarts, the app reseeds the demo data.
 - Several runs flagging the same part can create duplicate outbox drafts.
+- The mailbox syncs automatically only once a day (the limit of Vercel's Hobby plan); use **Sync now** on the Mailbox page in between. Synced mail is not processed automatically: click **Process N new**.
+- The demo parts and suppliers are made up, so real supplier mail will rarely match a part number until real valuemize data is connected.
 - In rule-based mode, enquiry text says "announced price change" even when the trigger was a market check.
 
 ## Current deployment
@@ -106,6 +118,30 @@ npm run build
 |---|---|
 | Hosting | Vercel project `valuemax`, deploys automatically from `main` |
 | Storage | Redis (free plan), connected |
-| Password (`APP_PASSWORD`) | Off: the site is public |
+| Team sign-in | Not set up yet: the site is public (see below) |
+| Outlook mailbox | Not connected yet; needs team sign-in |
+| Password (`APP_PASSWORD`) | Off |
 | Claude (`ANTHROPIC_API_KEY`) | Not set yet: the agent runs its rule-based fallback |
 | MCP token (`MCP_TOKEN`) | Not set yet: `/api/mcp` is open |
+
+## Team sign-in and the Outlook mailbox
+
+Outlook.com does not accept passwords from apps, so the mailbox is connected through a Microsoft app registration and a one-time consent. The same registration provides team sign-in.
+
+1. **Register the app** at https://entra.microsoft.com → App registrations → New registration. This needs a Microsoft Entra directory: use your company's Microsoft 365 admin account if you have one; with a personal account, Microsoft may first ask you to create a free Azure account, which sets up a directory.
+   - Name: `Valuemax`
+   - Supported account types: **Personal Microsoft accounts only**
+   - Redirect URI: platform **Web**, `https://valuemax-five.vercel.app/api/auth/callback` (add `http://localhost:3000/api/auth/callback` too for local testing)
+2. **API permissions** → Add a permission → Microsoft Graph → Delegated: `Mail.ReadWrite`, `Mail.Send`, `User.Read`, `offline_access` (and `openid`, `profile`, `email`).
+3. **Certificates & secrets** → New client secret. Copy the secret's *Value* right away (it is shown once).
+4. **Vercel** → Settings → Environment Variables (Production):
+   - `MS_CLIENT_ID`: the *Application (client) ID* from the app's Overview page
+   - `MS_CLIENT_SECRET`: the secret value (mark it Sensitive)
+   - `AUTH_ALLOWED_EMAILS`: the team's Microsoft account e-mails, comma-separated
+   - optional: `CRON_SECRET` (any long random string) so only Vercel can trigger the daily sync
+   Then redeploy.
+5. **Sign in** on the site with an allowed account, open **Mailbox** → **Connect Outlook mailbox**, pick the shared mailbox account on Microsoft's page and accept.
+6. **Test**: process a mail, approve an enquiry in the outbox (it arrives in our own mailbox as `[TEST for …]`), reply to it in Outlook, **Sync now**, and run the agent on the reply.
+7. **Go live** only when the suppliers' real addresses are in the drafts: set `MAIL_LIVE_SEND=true` and redeploy.
+
+The client secret expires (default 6 months; Microsoft shows the date). Create a new one before then and update `MS_CLIENT_SECRET`; unless `SESSION_SECRET` is set, everyone signs in again and the mailbox has to be reconnected. Team members with work accounts can sign in only if the app registration and `MS_TENANT` are set to the company directory instead of personal accounts.
