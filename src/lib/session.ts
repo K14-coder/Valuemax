@@ -6,9 +6,12 @@ export async function getSession(): Promise<Session | null> {
   return readSession((await cookies()).get(SESSION_COOKIE)?.value);
 }
 
-/** For server actions that touch the real mailbox: signed-in team member required. */
-export async function requireMailboxUser(): Promise<Session> {
-  if (!authEnabled()) throw new Error("Team sign-in is off; the real mailbox is disabled.");
+/**
+ * For server actions that touch the real mailbox. With team sign-in on, a signed-in member is
+ * required; with it off the site is public by choice, so anyone may act (returns null).
+ */
+export async function requireMailboxUser(): Promise<Session | null> {
+  if (!authEnabled()) return null;
   const s = await getSession();
   if (!s) throw new Error("Please sign in first.");
   return s;

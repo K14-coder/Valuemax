@@ -1,5 +1,5 @@
 import "server-only";
-import { appSecret, authEnabled } from "../auth";
+import { appSecret, microsoftConfigured } from "../auth";
 import { decrypt, encrypt, sha256, b64url } from "../crypto";
 import { db, kv, nowIso } from "../store";
 import type { InboxMail, OutboxMail } from "../types";
@@ -8,7 +8,7 @@ import { getMe, listInbox, refreshTokens, sendMail, type TokenResponse } from ".
 // The connected Outlook mailbox: one per deployment, shared by the team.
 //
 // Safety rules enforced here:
-// - real-mailbox features only work when team sign-in is on (the site is otherwise public),
+// - only valuemax2026@outlook.com (MAILBOX_ADDRESS) can be connected,
 // - test mode is the default: every enquiry goes to our own mailbox, not to the supplier,
 //   until MAIL_LIVE_SEND=true is set in the Vercel project,
 // - reserved demo addresses (*.example) are never sent to.
@@ -56,11 +56,11 @@ export class WrongMailboxError extends Error {
 }
 
 export async function mailboxStatus(): Promise<MailboxStatus> {
-  if (!authEnabled())
+  if (!microsoftConfigured())
     return {
       connected: false,
       available: false,
-      reason: "Turn on team sign-in first (MS_CLIENT_ID, MS_CLIENT_SECRET and AUTH_ALLOWED_EMAILS in Vercel), so strangers cannot read the mailbox.",
+      reason: "The Microsoft app is not set up yet: add MS_CLIENT_ID and MS_CLIENT_SECRET in Vercel (see the README).",
       mailboxAddress: MAILBOX_ADDRESS,
     };
   const s = await kv.get<Stored>(KEY);
@@ -102,7 +102,7 @@ export async function disconnect() {
 }
 
 async function accessToken(): Promise<{ token: string; s: Stored }> {
-  if (!authEnabled()) throw new Error("Team sign-in is off; the mailbox is disabled.");
+  if (!microsoftConfigured()) throw new Error("The Microsoft app is not set up (MS_CLIENT_ID, MS_CLIENT_SECRET).");
   const s = await kv.get<Stored>(KEY);
   if (!s) throw new Error("No mailbox connected.");
   if (s.email !== MAILBOX_ADDRESS) throw new WrongMailboxError(s.email);

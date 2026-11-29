@@ -43,7 +43,7 @@ src/
   app/                 Next.js pages (dashboard, inbox, outbox, runs, recommendations,
                        products, costs, mcp) and server actions (actions.ts)
   app/api/mcp/         MCP server
-  app/api/auth/        Microsoft sign-in and mailbox connection (OAuth callback)
+  app/api/auth/        mailbox connection and optional team sign-in (Microsoft OAuth callback)
   app/api/mail/sync/   mailbox sync (daily Vercel Cron, see vercel.json)
   app/login/           sign-in page
   components/          shared UI
@@ -56,11 +56,11 @@ src/
     valuemize.ts       mock valuemize service layer
     seed.ts            demo data
     store.ts           storage (Redis or in-memory)
-    auth.ts, session.ts  team sign-in (allowlist, signed session cookie)
+    auth.ts, session.ts  optional team sign-in (allowlist, signed session cookie)
     crypto.ts          cookie signing, token encryption
     mail/microsoft.ts  Microsoft OAuth and Graph mail API
     mail/mailbox.ts    connected mailbox: sync, send, test mode
-  proxy.ts             sign-in gate (and optional APP_PASSWORD)
+  proxy.ts             optional sign-in gate (and optional APP_PASSWORD)
 tests/                 rule, cost-engine, sign-in and mailbox tests
 ```
 
@@ -97,12 +97,13 @@ npm run build
 
 - Mail and web content are treated as untrusted data in every prompt; the Detect step has no tools.
 - The only tool that "writes" outward is `draft_enquiry`, which only creates outbox drafts. A human approves each one; only then is it sent, and only through the connected mailbox.
-- The real mailbox only works while team sign-in is on, so a public deployment can never expose it.
+- Only valuemax2026@outlook.com can be connected (`MAILBOX_ADDRESS`); Microsoft's page is pre-filled with it and any other account is refused.
+- The site is public by the owner's choice, including the connected mailbox: anyone with the link can read the imported mail and approve enquiries. While test mode is on, approved enquiries can only ever reach valuemax2026@outlook.com itself. To restrict the site, set `AUTH_ALLOWED_EMAILS` (team sign-in with Microsoft) or `APP_PASSWORD`.
 - Test mode is the default: approved enquiries go to our own mailbox, marked `[TEST for supplier@…]`. Only `MAIL_LIVE_SEND=true` in Vercel sends to suppliers, and reserved demo addresses (`*.example`) are always refused.
 - Mailbox tokens are stored encrypted in Redis. Valuemax never sees the mailbox password.
 - Claude spend is capped per day (`CLAUDE_DAILY_BUDGET_CHF`, default CHF 5). Every response's usage is priced (tokens per model, including refusal fallbacks, plus web searches) and added to a daily counter; once the cap is reached, the agent switches to its rule-based steps until midnight Swiss time. One call in flight can overshoot slightly, so also set a monthly spend limit for the workspace in the Claude Console as a hard ceiling.
 - Cost changes are recorded as scenarios; the cost manager applies them to master data on the Cost tracking page.
-- Until team sign-in is on, the live demo is public. Turn sign-in on (or set the optional `APP_PASSWORD`) before adding `ANTHROPIC_API_KEY`, or anyone with the link can trigger paid Claude runs. `MCP_TOKEN` protects the MCP endpoint, which neither gate covers.
+- Because the site is public, anyone with the link can trigger Claude runs; the daily spend cap below limits what that can cost. `MCP_TOKEN` protects the MCP endpoint, which neither optional gate covers.
 
 ## Known limitations
 
@@ -119,16 +120,16 @@ npm run build
 |---|---|
 | Hosting | Vercel project `valuemax`, deploys automatically from `main` |
 | Storage | Redis (free plan), connected |
-| Team sign-in | Not set up yet: the site is public (see below) |
-| Outlook mailbox | Only valuemax2026@outlook.com can be connected (`MAILBOX_ADDRESS`); not connected yet, needs team sign-in |
+| Team sign-in | Off by choice: the site is public |
+| Outlook mailbox | Only valuemax2026@outlook.com can be connected (`MAILBOX_ADDRESS`); not connected yet, needs the Microsoft app (below) |
 | Password (`APP_PASSWORD`) | Off |
 | Claude key | Set in Vercel as `ANTRHOPIC_API_KEY` (this spelling is accepted alongside `ANTHROPIC_API_KEY`) |
 | Claude spend cap | CHF 5 per day (`CLAUDE_DAILY_BUDGET_CHF`), shown in the sidebar |
 | MCP token (`MCP_TOKEN`) | Not set yet: `/api/mcp` is open |
 
-## Team sign-in and the Outlook mailbox
+## Connecting the Outlook mailbox
 
-Outlook.com does not accept passwords from apps, so the mailbox is connected through a Microsoft app registration and a one-time consent. The same registration provides team sign-in.
+Outlook.com does not accept passwords from apps, so the mailbox is connected through a Microsoft app registration and a one-time consent. The same registration can also provide optional team sign-in.
 
 1. **Register the app** at https://entra.microsoft.com → App registrations → New registration. This needs a Microsoft Entra directory: use your company's Microsoft 365 admin account if you have one; with a personal account, Microsoft may first ask you to create a free Azure account, which sets up a directory.
    - Name: `Valuemax`
@@ -139,10 +140,10 @@ Outlook.com does not accept passwords from apps, so the mailbox is connected thr
 4. **Vercel** → Settings → Environment Variables (Production):
    - `MS_CLIENT_ID`: the *Application (client) ID* from the app's Overview page
    - `MS_CLIENT_SECRET`: the secret value (mark it Sensitive)
-   - `AUTH_ALLOWED_EMAILS`: the team's Microsoft account e-mails, comma-separated
+   - optional: `AUTH_ALLOWED_EMAILS` (comma-separated Microsoft account e-mails) turns on team sign-in for the whole site
    - optional: `CRON_SECRET` (any long random string) so only Vercel can trigger the daily sync
    Then redeploy.
-5. **Sign in** on the site with an allowed account, open **Mailbox** → **Connect Outlook mailbox**, sign in as valuemax2026@outlook.com on Microsoft's page (pre-filled; any other account is refused) and accept.
+5. **Connect**: open **Mailbox** → **Connect Outlook mailbox**, sign in as valuemax2026@outlook.com on Microsoft's page (pre-filled; any other account is refused) and accept.
 6. **Test**: process a mail, approve an enquiry in the outbox (it arrives in our own mailbox as `[TEST for …]`), reply to it in Outlook, **Sync now**, and run the agent on the reply.
 7. **Go live** only when the suppliers' real addresses are in the drafts: set `MAIL_LIVE_SEND=true` and redeploy.
 

@@ -96,7 +96,7 @@ export async function syncMailbox() {
     await syncInbox();
   } catch (e) {
     console.error("[valuemax] mail sync", e);
-    redirect(`/inbox?syncError=${encodeURIComponent(e instanceof Error ? e.message : "Sync failed.")}`);
+    redirect(`/inbox?mailError=${encodeURIComponent(`Sync failed: ${e instanceof Error ? e.message : "unknown error"}`)}`);
   }
   redirect("/inbox");
 }

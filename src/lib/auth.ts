@@ -1,7 +1,8 @@
 // Team sign-in with Microsoft. Pure helpers (no next/headers), so the proxy can use them.
 //
-// Sign-in is ON when MS_CLIENT_ID, MS_CLIENT_SECRET and AUTH_ALLOWED_EMAILS are set.
-// Until then the site stays public and the real-mailbox features are disabled.
+// The Microsoft app (MS_CLIENT_ID, MS_CLIENT_SECRET) is needed to connect the Outlook mailbox.
+// Team sign-in is optional and only ON when AUTH_ALLOWED_EMAILS is also set; without it the
+// site, including the connected mailbox, is public (the owner's choice).
 
 import { sign, verify } from "./crypto";
 
@@ -25,6 +26,11 @@ export function allowedEmails(): string[] {
     .split(/[,;\s]+/)
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
+}
+
+/** The Microsoft app is configured, so the Outlook mailbox can be connected. */
+export function microsoftConfigured() {
+  return msConfig() !== null;
 }
 
 export function authEnabled() {

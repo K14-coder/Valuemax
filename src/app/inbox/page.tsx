@@ -19,7 +19,7 @@ function KindBadge({ mail }: { mail: InboxMail }) {
 }
 
 export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
-  const { id, syncError } = await searchParams;
+  const { id, mailError } = await searchParams;
   const [all, mailbox] = await Promise.all([db.all("inbox"), mailboxStatus()]);
   const mails = all.sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
   const selected = mails.find((m) => m.id === id) ?? mails[0];
@@ -42,7 +42,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
           )
         }
       />
-      <MailboxCard status={mailbox} syncError={typeof syncError === "string" ? syncError : null} />
+      <MailboxCard status={mailbox} mailError={typeof mailError === "string" ? mailError : null} />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-2">
           {mails.length ? (
@@ -120,7 +120,7 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
   );
 }
 
-function MailboxCard({ status, syncError }: { status: MailboxStatus; syncError: string | null }) {
+function MailboxCard({ status, mailError }: { status: MailboxStatus; mailError: string | null }) {
   return (
     <Card className="mb-6">
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
@@ -147,11 +147,11 @@ function MailboxCard({ status, syncError }: { status: MailboxStatus; syncError: 
             </>
           ) : (
             <>
-              <div className="font-semibold">Real mailbox unavailable</div>
+              <div className="font-semibold">Outlook mailbox not set up yet</div>
               <div className="mt-1 text-muted">{status.reason}</div>
             </>
           )}
-          {syncError && <div className="mt-2 rounded-lg border border-bad/30 bg-bad-soft px-3 py-2 text-bad">Sync failed: {syncError}</div>}
+          {mailError && <div className="mt-2 rounded-lg border border-bad/30 bg-bad-soft px-3 py-2 text-bad">{mailError}</div>}
         </div>
         {status.connected ? (
           <div className="flex gap-2">

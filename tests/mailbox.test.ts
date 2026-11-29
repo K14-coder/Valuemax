@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 process.env.MS_CLIENT_ID = "test-client";
 process.env.MS_CLIENT_SECRET = "test-secret";
-process.env.AUTH_ALLOWED_EMAILS = "team@example.com";
+delete process.env.AUTH_ALLOWED_EMAILS; // sign-in off: the mailbox must work on a public site
 delete process.env.REDIS_URL;
 delete process.env.KV_REST_API_URL;
 delete process.env.MAIL_LIVE_SEND;
