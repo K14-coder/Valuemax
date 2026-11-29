@@ -58,6 +58,8 @@ interface Backend {
   getMeta(key: string): Promise<string | null>;
   setMeta(key: string, value: string): Promise<void>;
   delMeta(key: string): Promise<void>;
+  /** Atomic integer increment; returns the new value. The key expires after ttlSeconds. */
+  incrMeta(key: string, by: number, ttlSeconds: number): Promise<number>;
 }
 
 function redisFromEnv(): Redis | null {
@@ -94,6 +96,11 @@ class RedisBackend implements Backend {
   }
   async delMeta(key: string) {
     await this.r.del(PREFIX + "meta:" + key);
+  }
+  async incrMeta(key: string, by: number, ttlSeconds: number) {
+    const v = await this.r.incrby(PREFIX + "meta:" + key, by);
+    await this.r.expire(PREFIX + "meta:" + key, ttlSeconds);
+    return v;
   }
 }
 
@@ -142,6 +149,12 @@ class TcpRedisBackend implements Backend {
   async delMeta(key: string) {
     await (await this.client()).del(PREFIX + "meta:" + key);
   }
+  async incrMeta(key: string, by: number, ttlSeconds: number) {
+    const c = await this.client();
+    const v = await c.incrBy(PREFIX + "meta:" + key, by);
+    await c.expire(PREFIX + "meta:" + key, ttlSeconds);
+    return v;
+  }
 }
 
 type MemState = { data: Map<string, Map<string, unknown>>; meta: Map<string, string> };
@@ -182,6 +195,11 @@ class MemoryBackend implements Backend {
   }
   async delMeta(key: string) {
     this.s.meta.delete(key);
+  }
+  async incrMeta(key: string, by: number) {
+    const v = Number(this.s.meta.get(key) ?? 0) + by;
+    this.s.meta.set(key, String(v));
+    return v;
   }
 }
 
@@ -263,6 +281,16 @@ export const kv = {
   },
   async del(key: string) {
     await backend.delMeta("kv:" + key);
+  },
+};
+
+/** Integer counters (e.g. daily Claude spend). Also survive "Reset demo data". */
+export const counter = {
+  async get(key: string): Promise<number> {
+    return Number((await backend.getMeta("n:" + key)) ?? 0) || 0;
+  },
+  async incr(key: string, by: number, ttlSeconds: number): Promise<number> {
+    return backend.incrMeta("n:" + key, Math.round(by), ttlSeconds);
   },
 };
 

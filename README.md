@@ -100,6 +100,7 @@ npm run build
 - The real mailbox only works while team sign-in is on, so a public deployment can never expose it.
 - Test mode is the default: approved enquiries go to our own mailbox, marked `[TEST for supplier@…]`. Only `MAIL_LIVE_SEND=true` in Vercel sends to suppliers, and reserved demo addresses (`*.example`) are always refused.
 - Mailbox tokens are stored encrypted in Redis. Valuemax never sees the mailbox password.
+- Claude spend is capped per day (`CLAUDE_DAILY_BUDGET_CHF`, default CHF 5). Every response's usage is priced (tokens per model, including refusal fallbacks, plus web searches) and added to a daily counter; once the cap is reached, the agent switches to its rule-based steps until midnight Swiss time. One call in flight can overshoot slightly, so also set a monthly spend limit for the workspace in the Claude Console as a hard ceiling.
 - Cost changes are recorded as scenarios; the cost manager applies them to master data on the Cost tracking page.
 - Until team sign-in is on, the live demo is public. Turn sign-in on (or set the optional `APP_PASSWORD`) before adding `ANTHROPIC_API_KEY`, or anyone with the link can trigger paid Claude runs. `MCP_TOKEN` protects the MCP endpoint, which neither gate covers.
 
@@ -122,6 +123,7 @@ npm run build
 | Outlook mailbox | Not connected yet; needs team sign-in |
 | Password (`APP_PASSWORD`) | Off |
 | Claude (`ANTHROPIC_API_KEY`) | Not set yet: the agent runs its rule-based fallback |
+| Claude spend cap | CHF 5 per day (`CLAUDE_DAILY_BUDGET_CHF`), shown in the sidebar |
 | MCP token (`MCP_TOKEN`) | Not set yet: `/api/mcp` is open |
 
 ## Team sign-in and the Outlook mailbox

@@ -4,6 +4,7 @@ import { betaZodOutputFormat, betaZodTool } from "@anthropic-ai/sdk/helpers/beta
 import { z } from "zod";
 import type { Assessment } from "../costing";
 import type { DetectedChange, InboxMail, Material, Part, Supplier } from "../types";
+import { assertBudget, BudgetExceededError, recordUsage } from "./budget";
 import { DecideSchema, DetectSchema, MarketSchema, type DecideResult, type DetectResult, type EnquiryDraft } from "./schemas";
 
 export const MODEL = process.env.VALUEMAX_MODEL || "claude-opus-5-5";
@@ -27,12 +28,26 @@ function assertNotRefused(msg: { stop_reason: string | null }) {
   if (msg.stop_reason === "refusal") throw new Error("Claude declined this request (refusal).");
 }
 
+/**
+ * Drive a tool runner one model turn at a time, adding each turn's cost to the daily budget.
+ * Stops early (returns null) when the budget runs out mid-loop.
+ */
+async function runWithinBudget(runner: AsyncIterable<Anthropic.Beta.BetaMessage>): Promise<Anthropic.Beta.BetaMessage | null> {
+  let last: Anthropic.Beta.BetaMessage | null = null;
+  for await (const message of runner) {
+    last = message;
+    if (!(await recordUsage(message)) && message.stop_reason === "tool_use") return null;
+  }
+  return last;
+}
+
 type Catalog = {
   materials: { id: string; name: string; unit: string; referencePrice: number; aliases: string[] }[];
   parts: { id: string; partNumber: string; name: string; supplier?: string; price: number }[];
 };
 
 export async function claudeDetect(mail: InboxMail, catalog: Catalog): Promise<DetectResult> {
+  await assertBudget();
   const res = await client().beta.messages.parse({
     model: MODEL,
     max_tokens: 16000,
@@ -64,6 +79,7 @@ ${JSON.stringify(catalog)}
       },
     ],
   });
+  await recordUsage(res);
   assertNotRefused(res);
   const out = res.parsed_output;
   if (!out) throw new Error("Detect step returned no structured output.");
@@ -100,6 +116,7 @@ export async function claudeDecide(a: Assessment, context: string, partById: Map
       deltaPerYearEUR: Math.round(v.deltaPerYear),
     })),
   };
+  await assertBudget();
   const res = await client().beta.messages.parse({
     model: MODEL,
     max_tokens: 16000,
@@ -123,6 +140,7 @@ ${UNTRUSTED_NOTE}`,
       },
     ],
   });
+  await recordUsage(res);
   assertNotRefused(res);
   const out = res.parsed_output;
   if (!out) throw new Error("Decide step returned no structured output.");
@@ -167,6 +185,7 @@ export async function claudeSupplierResearch(args: {
   });
 
   const { part } = args;
+  await assertBudget();
   const runner = client().beta.messages.toolRunner({
     model: MODEL,
     max_tokens: 16000,
@@ -193,7 +212,12 @@ ${UNTRUSTED_NOTE}`,
       },
     ],
   });
-  const final = await runner.runUntilDone();
+  const final = await runWithinBudget(runner);
+  // budget ran out mid-research: keep the drafts written so far, or let the caller fall back
+  if (!final) {
+    if (drafts.length) return drafts;
+    throw new BudgetExceededError();
+  }
   assertNotRefused(final);
   return drafts;
 }
@@ -210,6 +234,7 @@ export async function claudeMarketCheck(materials: Material[]): Promise<Detected
       return "Report received.";
     },
   });
+  await assertBudget();
   const runner = client().beta.messages.toolRunner({
     model: MODEL,
     max_tokens: 16000,
@@ -228,7 +253,8 @@ ${UNTRUSTED_NOTE}`,
       },
     ],
   });
-  const final = await runner.runUntilDone();
+  const final = await runWithinBudget(runner);
+  if (!final) throw new BudgetExceededError();
   assertNotRefused(final);
   const r = report as z.infer<typeof MarketSchema> | null;
   if (!r) throw new Error("Market check finished without a report.");
@@ -239,6 +265,7 @@ ${UNTRUSTED_NOTE}`,
 }
 
 export function describeClaudeError(e: unknown): string {
+  if (e instanceof BudgetExceededError) return e.message;
   if (e instanceof Anthropic.AuthenticationError) return "Claude API key is invalid.";
   if (e instanceof Anthropic.RateLimitError) return "Claude API rate limit reached, try again shortly.";
   if (e instanceof Anthropic.APIError) return `Claude API error ${e.status}: ${e.message}`;

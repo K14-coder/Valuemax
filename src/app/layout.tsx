@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { Nav } from "@/components/nav";
+import { budgetStatus } from "@/lib/agent/budget";
 import { hasClaude, MODEL } from "@/lib/agent/llm";
 import { authEnabled } from "@/lib/auth";
 import { mailboxStatus } from "@/lib/mail/mailbox";
@@ -30,11 +31,12 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   // signed-out visitors only ever see the login page (the proxy redirects everything else)
   if (authEnabled() && !session) return html(<main className="mx-auto max-w-xl px-4 py-10">{children}</main>);
 
-  const [inbox, outbox, recs, mailbox] = await Promise.all([
+  const [inbox, outbox, recs, mailbox, budget] = await Promise.all([
     db.all("inbox"),
     db.all("outbox"),
     db.all("recommendations"),
     mailboxStatus(),
+    budgetStatus(),
   ]);
   const counts = {
     "/inbox": inbox.filter((m) => !m.processed).length,
@@ -58,6 +60,14 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                 Agent:{" "}
                 <span className={claude ? "text-emerald-300" : "text-amber-300"}>{claude ? MODEL : "rule-based (no API key)"}</span>
               </div>
+              {claude && (
+                <div>
+                  Claude today:{" "}
+                  <span className={budget.exhausted ? "text-amber-300" : "text-emerald-300"}>
+                    CHF {budget.spentChf.toFixed(2)} of {budget.capChf.toFixed(2)}
+                  </span>
+                </div>
+              )}
               <div>
                 Storage: <span className={storageKind === "redis" ? "text-emerald-300" : "text-amber-300"}>{storageKind === "redis" ? "Redis" : "in-memory"}</span>
               </div>
@@ -83,6 +93,11 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             {!claude && (
               <div className="mb-6 rounded-lg border border-warn/30 bg-warn-soft px-4 py-2.5 text-sm text-warn">
                 No <code className="font-mono">ANTHROPIC_API_KEY</code> configured: the agent runs its rule-based fallback. Add the key to switch to Claude.
+              </div>
+            )}
+            {claude && budget.exhausted && (
+              <div className="mb-6 rounded-lg border border-warn/30 bg-warn-soft px-4 py-2.5 text-sm text-warn">
+                Today&apos;s Claude budget (CHF {budget.capChf.toFixed(2)}) is used up. The agent uses its rule-based fallback until midnight (Swiss time).
               </div>
             )}
             {children}

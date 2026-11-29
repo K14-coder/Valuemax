@@ -12,6 +12,7 @@ import {
   describeClaudeError,
   hasClaude,
 } from "./llm";
+import { budgetStatus, BudgetExceededError } from "./budget";
 import { rulesDecide, rulesDetect, rulesEnquiries, rulesFollowUp } from "./rules";
 import type { DecideResult, DetectResult, EnquiryDraft } from "./schemas";
 
@@ -25,7 +26,8 @@ export async function createRun(trigger: RunTrigger): Promise<AgentRun> {
     id: newId("run"),
     createdAt: nowIso(),
     trigger,
-    mode: hasClaude() ? "claude" : "rules",
+    // once today's Claude budget is used up, new runs use the rule-based steps
+    mode: hasClaude() && !(await budgetStatus()).exhausted ? "claude" : "rules",
     status: "running",
     steps: STEP_KEYS.map((key) => ({ key, status: "pending", summary: "" })),
   };
@@ -33,8 +35,25 @@ export async function createRun(trigger: RunTrigger): Promise<AgentRun> {
   return run;
 }
 
+const BUDGET_NOTE = " (Daily Claude budget reached: rule-based fallback used.)";
+
 class RunCtx {
+  budgetHit = false;
   constructor(public run: AgentRun) {}
+
+  /** Claude for this piece of work, or the rules when not configured or the daily budget ran out. */
+  async claudeOr<T>(claude: () => Promise<T>, rules: () => T | Promise<T>): Promise<T> {
+    if (this.run.mode === "claude" && !this.budgetHit) {
+      try {
+        return await claude();
+      } catch (e) {
+        if (!(e instanceof BudgetExceededError)) throw e;
+        this.budgetHit = true;
+      }
+    }
+    return rules();
+  }
+
   private async save() {
     await db.put("runs", this.run);
   }
@@ -44,8 +63,10 @@ class RunCtx {
     s.startedAt = nowIso();
     await this.save();
     try {
+      const hitBefore = this.budgetHit;
       const r = await fn();
-      Object.assign(s, { status: "done", summary: r.summary, data: r.data, finishedAt: nowIso() } satisfies Partial<RunStep>);
+      const summary = this.budgetHit && !hitBefore ? r.summary + BUDGET_NOTE : r.summary;
+      Object.assign(s, { status: "done", summary, data: r.data, finishedAt: nowIso() } satisfies Partial<RunStep>);
       await this.save();
       return r.value;
     } catch (e) {
@@ -87,12 +108,12 @@ export async function executeRun(runId: string) {
 async function mailFlow(ctx: RunCtx, mailId: string) {
   const mail = await db.get("inbox", mailId);
   if (!mail) throw new Error(`Mail ${mailId} not found`);
-  const claude = ctx.run.mode === "claude";
 
   const detected = await ctx.step<DetectResult>("detect", async () => {
-    const result = claude
-      ? await claudeDetect(mail, await catalogForPrompt())
-      : rulesDetect(mail, await db.all("materials"), await db.all("parts"));
+    const result = await ctx.claudeOr(
+      async () => claudeDetect(mail, await catalogForPrompt()),
+      async () => rulesDetect(mail, await db.all("materials"), await db.all("parts")),
+    );
     await db.put("inbox", { ...mail, kind: result.kind, processed: true, runId: ctx.run.id });
     return { summary: `${labelKind(result.kind)}: ${result.summary}`, data: result, value: result };
   });
@@ -119,13 +140,12 @@ async function manualFlow(ctx: RunCtx, productId: string) {
   const mats = [...matIds].map((id) => w.materials.get(id)!).filter(Boolean);
 
   const changes = await ctx.step<DetectedChange[]>("detect", async () => {
-    let found: DetectedChange[];
-    let how: string;
-    if (ctx.run.mode === "claude") {
-      found = await claudeMarketCheck(mats);
-      how = "web search";
-    } else {
-      found = mats
+    let how = "web search";
+    const found: DetectedChange[] = await ctx.claudeOr(
+      () => claudeMarketCheck(mats),
+      () => {
+        how = ctx.run.mode === "claude" ? "simulated market feed" : "simulated market feed (no API key)";
+        return mats
         .map((m) => ({ m, p: (simulatedMarket[m.id] ?? m.pricePerUnit) / m.pricePerUnit - 1 }))
         .filter(({ p }) => Math.abs(p) >= 0.02)
         .map(({ m, p }) => ({
@@ -134,8 +154,8 @@ async function manualFlow(ctx: RunCtx, productId: string) {
           changePct: p,
           evidence: `Simulated market feed: ${eur(simulatedMarket[m.id], 2)}/${m.unit} vs reference ${eur(m.pricePerUnit, 2)}/${m.unit}`,
         }));
-      how = "simulated market feed (no API key)";
-    }
+      },
+    );
     return {
       summary: `Checked ${mats.length} materials in ${product.name} via ${how}; ${found.length} moved by 2 % or more${found.length ? `: ${found.map((c) => `${c.label} ${pct(c.changePct)}`).join(", ")}` : ""}.`,
       data: { kind: "market_check", productId, checked: mats.map((m) => m.name), changes: found },
@@ -176,8 +196,10 @@ async function impactFlow(ctx: RunCtx, changes: DetectedChange[], context: strin
   });
 
   const drafts = await ctx.step<number>("decide", async () => {
-    const decision: DecideResult =
-      ctx.run.mode === "claude" ? await claudeDecide(assessment, context, w.parts) : rulesDecide(assessment, w.parts);
+    const decision: DecideResult = await ctx.claudeOr(
+      () => claudeDecide(assessment, context, w.parts),
+      () => rulesDecide(assessment, w.parts),
+    );
     const recs: Recommendation[] = decision.recommendations
       .filter((r) => r.productId)
       .map((r) => ({ ...r, id: newId("rec"), createdAt: nowIso(), runId: ctx.run.id, status: "open" }));
@@ -191,20 +213,21 @@ async function impactFlow(ctx: RunCtx, changes: DetectedChange[], context: strin
       if (!part) continue;
       const impact = assessment.parts.find((p) => p.partId === part.id);
       const current = suppliers.find((s) => s.id === part.supplierId) ?? null;
-      let enquiries: EnquiryDraft[];
-      if (ctx.run.mode === "claude") {
-        enquiries = await claudeSupplierResearch({
-          part, currentSupplier: current, knownSuppliers: suppliers,
-          annualVolume: vol.get(part.id) ?? 0, changePct: impact?.changePct ?? 0, reason: cp.reason,
-        });
-      } else {
-        // alternative sources: suppliers covering the same purchasing category,
-        // candidates first (new competition), then other existing suppliers
-        const alternatives = suppliers
-          .filter((s) => s.id !== part.supplierId && s.commodities.includes(part.commodity))
-          .sort((a, b) => Number(a.existing) - Number(b.existing));
-        enquiries = current ? rulesEnquiries(part, current, alternatives, vol.get(part.id) ?? 0, impact?.changePct ?? 0) : [];
-      }
+      const enquiries: EnquiryDraft[] = await ctx.claudeOr(
+        () =>
+          claudeSupplierResearch({
+            part, currentSupplier: current, knownSuppliers: suppliers,
+            annualVolume: vol.get(part.id) ?? 0, changePct: impact?.changePct ?? 0, reason: cp.reason,
+          }),
+        () => {
+          // alternative sources: suppliers covering the same purchasing category,
+          // candidates first (new competition), then other existing suppliers
+          const alternatives = suppliers
+            .filter((s) => s.id !== part.supplierId && s.commodities.includes(part.commodity))
+            .sort((a, b) => Number(a.existing) - Number(b.existing));
+          return current ? rulesEnquiries(part, current, alternatives, vol.get(part.id) ?? 0, impact?.changePct ?? 0) : [];
+        },
+      );
       for (const e of enquiries)
         outbox.push({
           id: newId("out"), createdAt: nowIso(), updatedAt: nowIso(), runId: ctx.run.id, partId: part.id,
