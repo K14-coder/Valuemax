@@ -122,7 +122,7 @@ npm run build
 | Team sign-in | Not set up yet: the site is public (see below) |
 | Outlook mailbox | Not connected yet; needs team sign-in |
 | Password (`APP_PASSWORD`) | Off |
-| Claude (`ANTHROPIC_API_KEY`) | Not set yet: the agent runs its rule-based fallback |
+| Claude key | Set in Vercel as `ANTRHOPIC_API_KEY` (this spelling is accepted alongside `ANTHROPIC_API_KEY`) |
 | Claude spend cap | CHF 5 per day (`CLAUDE_DAILY_BUDGET_CHF`), shown in the sidebar |
 | MCP token (`MCP_TOKEN`) | Not set yet: `/api/mcp` is open |
 

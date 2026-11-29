@@ -9,10 +9,13 @@ import { DecideSchema, DetectSchema, MarketSchema, type DecideResult, type Detec
 
 export const MODEL = process.env.VALUEMAX_MODEL || "claude-opus-5-5";
 
-export const hasClaude = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
+// The Vercel project stores the key as ANTRHOPIC_API_KEY (sic); accept that spelling too.
+const apiKey = () => process.env.ANTHROPIC_API_KEY || process.env.ANTRHOPIC_API_KEY;
+
+export const hasClaude = () => Boolean(apiKey() || process.env.ANTHROPIC_AUTH_TOKEN);
 
 let _client: Anthropic | null = null;
-const client = () => (_client ??= new Anthropic());
+const client = () => (_client ??= apiKey() ? new Anthropic({ apiKey: apiKey() }) : new Anthropic());
 
 // Server-side refusal fallback: if Claude Opus 5.5 declines, the API re-runs
 // the request on a fallback model inside the same call.
