@@ -164,14 +164,19 @@ export async function imapFetchRecent(c: ImapConfig, days: number, max = 50): Pr
 }
 
 /** Send one plain-text mail. From is always MAILBOX_ADDRESS. Returns the Message-ID we set. */
-export async function smtpSend(c: ImapConfig, m: { to: string; toName: string; subject: string; text: string }) {
+export async function smtpSend(
+  c: ImapConfig,
+  m: { to: string; toName: string; subject: string; text: string; fromName?: string; inReplyTo?: string; references?: string[] },
+) {
   const messageId = `<valuemax-${randomToken(12)}@${c.address.split("@")[1]}>`;
   const message = {
-    from: { name: "Valuemax", address: c.address },
+    // the display name may vary (test mails), the address never does
+    from: { name: m.fromName ?? "Valuemax", address: c.address },
     to: { name: m.toName, address: m.to },
     subject: m.subject,
     text: m.text,
     messageId,
+    ...(m.inReplyTo ? { inReplyTo: m.inReplyTo, references: m.references ?? [m.inReplyTo] } : {}),
   };
   // build the raw message once: it is sent over SMTP and filed in "Sent" over IMAP
   const raw = (await nodemailer.createTransport({ streamTransport: true, buffer: true }).sendMail(message)).message as Buffer;

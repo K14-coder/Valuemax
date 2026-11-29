@@ -108,6 +108,24 @@ test("test mode sends from and to the Valuemax address only, and the reply is ma
   }
   assert.equal(received.length, 1, "nothing else was sent");
 
+
+  // test mails: a supplier reply threaded on the enquiry, always from and to our own address
+  await mb.sendTestMail({ fromName: "Kupferwerk Rhein (test reply)", subject: "RE: VM-1090 price review", body: "Unit price: EUR 295.00", inReplyTo: delivery.internetMessageId });
+  const tr = received[received.length - 1];
+  assert.deepEqual(tr.to, [OWN]);
+  assert.equal(tr.from, OWN);
+  const trp = await simpleParser(tr.raw);
+  assert.equal(trp.from?.value[0].address, OWN);
+  assert.equal(trp.from?.value[0].name, "Kupferwerk Rhein (test reply)");
+  assert.equal(trp.inReplyTo, delivery.internetMessageId);
+  assert.ok(String(trp.references ?? "").includes(delivery.internetMessageId));
+  process.env.MAIL_LIVE_SEND = "true";
+  try {
+    await assert.rejects(mb.sendTestMail({ fromName: "x", subject: "x", body: "x" }), /only available while test mode/);
+  } finally {
+    delete process.env.MAIL_LIVE_SEND;
+  }
+
   // a wrong password is explained, not reported as a bare "Command failed"
   const savedPass = process.env.MAIL_PASSWORD;
   process.env.MAIL_PASSWORD = "the-normal-account-password";

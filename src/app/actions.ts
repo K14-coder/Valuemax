@@ -7,7 +7,7 @@ import { autoProcessNewMail } from "@/lib/agent/auto";
 import { createRun, executeRun } from "@/lib/agent/pipeline";
 import { db, newId, nowIso, resetDemoData } from "@/lib/store";
 import { applyCostChange } from "@/lib/valuemize";
-import { deliver, disconnect, mailboxStatus, syncInbox } from "@/lib/mail/mailbox";
+import { canSendTestMail, deliver, disconnect, mailboxStatus, sendTestMail, syncInbox } from "@/lib/mail/mailbox";
 import { requireMailboxUser } from "@/lib/session";
 
 function startRun(run: Awaited<ReturnType<typeof createRun>>) {
@@ -117,7 +117,11 @@ export async function discardDraft(id: string) {
   revalidatePath("/outbox");
 }
 
-/** Demo helper: create a plausible supplier reply in the mailbox for a "sent" enquiry. */
+/**
+ * Demo helper: a plausible supplier reply for a "sent" enquiry. If the enquiry really went out
+ * (test mode), the reply is e-mailed into our own mailbox, threaded on the enquiry, and arrives
+ * with the next sync; otherwise it is placed in the mailbox directly.
+ */
 export async function simulateReply(id: string) {
   const m = await db.get("outbox", id);
   if (!m || m.status !== "sent" || !m.partId) return;
@@ -129,14 +133,7 @@ export async function simulateReply(id: string) {
   const factor = 0.9 + (h % 140) / 1000;
   const unitPrice = Math.round(part.price * factor * 100) / 100;
   const lead = 6 + (h % 20);
-  const mailId = newId("mail");
-  await db.put("inbox", {
-    id: mailId,
-    receivedAt: nowIso(),
-    from: m.to,
-    fromName: m.toName,
-    subject: `RE: ${m.subject}`,
-    body: `Dear Cost Management team,
+  const body = `Dear Cost Management team,
 
 thank you for your enquiry. We are pleased to offer:
 
@@ -150,12 +147,54 @@ We look forward to your order.
 Best regards
 ${m.toName}
 
-> ${m.body.split("\n").slice(0, 3).join("\n> ")}`,
+> ${m.body.split("\n").slice(0, 3).join("\n> ")}`;
+
+  if (m.delivery && (await canSendTestMail())) {
+    await requireMailboxUser();
+    if (m.testReplySentAt) redirect(`/outbox#${m.id}`);
+    try {
+      await sendTestMail({
+        fromName: `${m.toName} (test reply)`,
+        subject: `RE: [TEST for ${m.to}] ${m.subject}`,
+        body,
+        inReplyTo: m.delivery.internetMessageId,
+      });
+    } catch (e) {
+      redirect(`/inbox?mailError=${encodeURIComponent(`Test reply not sent: ${e instanceof Error ? e.message : "unknown error"}`)}`);
+    }
+    await db.put("outbox", { ...m, testReplySentAt: nowIso(), updatedAt: nowIso() });
+    redirect(`/inbox?mailNotice=${encodeURIComponent(`A test reply from ${m.toName} was e-mailed to the Valuemax mailbox. It is picked up and analysed with the next sync (every 30 minutes, or "Sync now").`)}`);
+  }
+
+  const mailId = newId("mail");
+  await db.put("inbox", {
+    id: mailId,
+    receivedAt: nowIso(),
+    from: m.to,
+    fromName: m.toName,
+    subject: `RE: ${m.subject}`,
+    body,
     processed: false,
     relatedEnquiryId: m.id,
   });
   await db.put("outbox", { ...m, replyMailId: mailId, updatedAt: nowIso() });
   redirect(`/inbox?id=${mailId}`);
+}
+
+/** Test helper: e-mail the "Simulate an incoming mail" form into the real mailbox (test mode only). */
+export async function sendInboundTestMail(formData: FormData) {
+  await requireMailboxUser();
+  const fromName = String(formData.get("fromName") || "").trim() || "Test sender";
+  const from = String(formData.get("from") || "").trim();
+  const subject = String(formData.get("subject") || "").trim() || "(no subject)";
+  const body = String(formData.get("body") || "").trim();
+  if (!body) return;
+  try {
+    await sendTestMail({ fromName: from ? `${fromName} (${from})` : fromName, subject, body });
+  } catch (e) {
+    redirect(`/inbox?mailError=${encodeURIComponent(`Test mail not sent: ${e instanceof Error ? e.message : "unknown error"}`)}`);
+  }
+  redirect(`/inbox?mailNotice=${encodeURIComponent(`"${subject}" was e-mailed to the Valuemax mailbox. It is picked up and analysed with the next sync (every 30 minutes, or "Sync now").`)}`);
 }
 
 export async function setRecommendationStatus(id: string, status: "accepted" | "rejected" | "open") {

@@ -110,6 +110,7 @@ export type OutboxMail = {
     internetMessageId: string;
   } | null;
   sendError?: string | null;
+  testReplySentAt?: string | null; // a real test reply was e-mailed into our mailbox (test mode)
 };
 
 export type RecommendationType =

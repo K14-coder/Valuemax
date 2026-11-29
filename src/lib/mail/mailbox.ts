@@ -264,6 +264,23 @@ export async function deliver(m: OutboxMail): Promise<NonNullable<OutboxMail["de
   return { mode: live ? "live" : "test", deliveredTo: to, ...r };
 }
 
+/** Real mail can be injected for testing only over IMAP/SMTP, and only in test mode. */
+export async function canSendTestMail() {
+  return !liveSend() && imapConfigured() && (await mailboxStatus()).connected;
+}
+
+/**
+ * Test helper: send a real e-mail into the Valuemax mailbox, e.g. a supplier reply threaded on an
+ * enquiry we sent, or a price notice. It always goes from and to MAILBOX_ADDRESS (the display name
+ * can name the pretend sender), and only while test mode is on. It arrives with the next sync.
+ */
+export async function sendTestMail(m: { fromName: string; subject: string; body: string; inReplyTo?: string }) {
+  if (liveSend()) throw new Error("Test mails are only available while test mode is on.");
+  const c = imapConfig();
+  if (!c) throw new Error("Test mails need the IMAP/SMTP mailbox.");
+  return smtpSend(c, { to: c.address, toName: "Valuemax", fromName: m.fromName, subject: m.subject, text: m.body, inReplyTo: m.inReplyTo });
+}
+
 function testWrap(m: OutboxMail, live: boolean, own: string) {
   if (live) return { subject: m.subject, body: m.body };
   return {

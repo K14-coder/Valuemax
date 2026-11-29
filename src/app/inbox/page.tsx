@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { addInboundMail, disconnectMailbox, processAllNew, processMail, syncMailbox } from "../actions";
+import { addInboundMail, disconnectMailbox, processAllNew, processMail, sendInboundTestMail, syncMailbox } from "../actions";
 import { Submit } from "@/components/submit";
 import { Badge, btn, Card, Empty, fmtDate, PageHeader } from "@/components/ui";
-import { mailboxStatus, type MailboxStatus } from "@/lib/mail/mailbox";
+import { canSendTestMail, mailboxStatus, type MailboxStatus } from "@/lib/mail/mailbox";
 import { db } from "@/lib/store";
 import type { InboxMail } from "@/lib/types";
 
@@ -19,8 +19,8 @@ function KindBadge({ mail }: { mail: InboxMail }) {
 }
 
 export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
-  const { id, mailError } = await searchParams;
-  const [all, mailbox] = await Promise.all([db.all("inbox"), mailboxStatus()]);
+  const { id, mailError, mailNotice } = await searchParams;
+  const [all, mailbox, realTestMail] = await Promise.all([db.all("inbox"), mailboxStatus(), canSendTestMail()]);
   const mails = all.sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
   const selected = mails.find((m) => m.id === id) ?? mails[0];
   const unprocessed = mails.filter((m) => !m.processed).length;
@@ -42,6 +42,9 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
           )
         }
       />
+      {typeof mailNotice === "string" && (
+        <div className="mb-4 rounded-lg border border-brand/30 bg-brand-soft px-4 py-2.5 text-sm text-brand-strong">{mailNotice}</div>
+      )}
       <MailboxCard status={mailbox} mailError={typeof mailError === "string" ? mailError : null} />
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-2">
@@ -109,8 +112,16 @@ export default async function InboxPage({ searchParams }: PageProps<"/inbox">) {
                 placeholder={"Paste a price notice or market news, e.g.\nDue to higher energy costs we increase the price of VM-2030 Enclosure aluminium by 6 % from February."}
                 className="rounded-lg border border-line px-3 py-2 text-sm sm:col-span-2"
               />
-              <div className="sm:col-span-2">
+              <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
                 <Submit className={btn.dark} pendingText="Adding…">Add to mailbox</Submit>
+                {realTestMail && (
+                  <>
+                    <button formAction={sendInboundTestMail} className={btn.ghost}>
+                      Send as real e-mail
+                    </button>
+                    <span className="text-xs text-muted">Test mode: e-mailed to {mailbox.connected && mailbox.email} and picked up by the next sync.</span>
+                  </>
+                )}
               </div>
             </form>
           </Card>

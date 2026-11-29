@@ -2,14 +2,14 @@ import Link from "next/link";
 import { approveDraft, discardDraft, simulateReply, updateDraft } from "../actions";
 import { Submit } from "@/components/submit";
 import { Badge, btn, Card, Empty, fmtDate, PageHeader } from "@/components/ui";
-import { mailboxStatus } from "@/lib/mail/mailbox";
+import { canSendTestMail, mailboxStatus } from "@/lib/mail/mailbox";
 import { db } from "@/lib/store";
 import type { OutboxMail } from "@/lib/types";
 
 const order = { draft: 0, sent: 1, approved: 1, discarded: 2 } as const;
 
 export default async function OutboxPage() {
-  const [mails, parts, mailbox] = await Promise.all([db.all("outbox"), db.all("parts"), mailboxStatus()]);
+  const [mails, parts, mailbox, realTestMail] = await Promise.all([db.all("outbox"), db.all("parts"), mailboxStatus(), canSendTestMail()]);
   const sendMode: SendMode = !mailbox.connected ? "none" : mailbox.liveSend ? "live" : "test";
   const partById = new Map(parts.map((p) => [p.id, p]));
   const sorted = mails.sort((a, b) => order[a.status] - order[b.status] || b.createdAt.localeCompare(a.createdAt));
@@ -49,7 +49,7 @@ export default async function OutboxPage() {
       ) : (
         <div className="space-y-4">
           {sorted.map((m) => (
-            <OutboxItem key={m.id} mail={m} sendMode={sendMode} partLabel={m.partId ? `${partById.get(m.partId)?.partNumber} ${partById.get(m.partId)?.name}` : null} />
+            <OutboxItem key={m.id} mail={m} sendMode={sendMode} realTestMail={realTestMail} partLabel={m.partId ? `${partById.get(m.partId)?.partNumber} ${partById.get(m.partId)?.name}` : null} />
           ))}
         </div>
       )}
@@ -64,7 +64,18 @@ const approveLabel: Record<SendMode, string> = {
   live: "Approve & send to supplier",
 };
 
-function OutboxItem({ mail: m, partLabel, sendMode }: { mail: OutboxMail; partLabel: string | null; sendMode: SendMode }) {
+function OutboxItem({
+  mail: m,
+  partLabel,
+  sendMode,
+  realTestMail,
+}: {
+  mail: OutboxMail;
+  partLabel: string | null;
+  sendMode: SendMode;
+  realTestMail: boolean;
+}) {
+  const realReply = Boolean(m.delivery) && realTestMail;
   const tone = m.status === "draft" ? (m.sendError ? "bad" : "warn") : m.status === "sent" ? "green" : "neutral";
   const label =
     m.status === "sent"
@@ -132,9 +143,13 @@ function OutboxItem({ mail: m, partLabel, sendMode }: { mail: OutboxMail; partLa
             <div className="mt-3 flex gap-2">
               {m.replyMailId ? (
                 <Link href={`/inbox?id=${m.replyMailId}`} className={btn.ghost}>Open supplier reply</Link>
+              ) : m.testReplySentAt ? (
+                <span className="text-xs text-muted">Test reply e-mailed {fmtDate(m.testReplySentAt)}; it is linked here after the next sync.</span>
               ) : (
                 <form action={simulateReply.bind(null, m.id)}>
-                  <Submit className={btn.ghost} pendingText="Creating…">Simulate supplier reply</Submit>
+                  <Submit className={btn.ghost} pendingText={realReply ? "Sending…" : "Creating…"}>
+                    {realReply ? "Send a test reply e-mail" : "Simulate supplier reply"}
+                  </Submit>
                 </form>
               )}
             </div>
