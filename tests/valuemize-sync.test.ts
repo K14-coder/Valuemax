@@ -78,7 +78,7 @@ test("unpriced parts in valuemize become new parts; priced and MAKE parts do not
   assert.equal(await db.get("parts", "vmz-n5"), null);
   const variant = (await db.get("variants", "vmz-v10"))!;
   assert.equal(variant.status, "planned", "never counted in cost impacts");
-  assert.equal(variant.name, "Coffetto Home Cappuccino 2027");
+  assert.equal(variant.name, "Cappuccino 2027");
 });
 
 test("a PDF quote for a real part number is matched, and syncing writes it to valuemize", async () => {

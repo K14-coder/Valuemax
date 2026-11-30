@@ -81,7 +81,7 @@ export default async function NewPartsPage({ searchParams }: PageProps<"/new-par
         <p className={`-mt-3 mb-5 text-xs ${load.error ? "text-bad" : "text-muted"}`}>
           {load.error
             ? `Loading from valuemize failed: ${load.error}`
-            : `Live from valuemize (eth-sandbox): ${load.parts} purchased parts in ${load.projects} projects checked ${fmtDate(load.at)}; ${load.newParts} without a price.`}
+            : `Live from valuemize (eth-sandbox): ${load.parts} purchased parts in ${load.projects} project${load.projects === 1 ? "" : "s"} checked ${fmtDate(load.at)}; ${load.newParts} without a price.`}
         </p>
       )}
       {groups.length === 0 ? (

@@ -68,7 +68,7 @@ After a price signal or market check the agent e-mails its recommendations, incl
 
 valuemize is the system of record.
 
-- **Real valuemize:** the app connects to the valuemize MCP server (`VALUEMIZE_MCP_URL`, default the ETH sandbox) over OAuth (authorization code flow with PKCE, scopes `mcp:read mcp:write`). It registers itself as a client (dynamic client registration, no secret) once per address; a hand-made client can be used instead (`VALUEMIZE_CLIENT_ID`, `VALUEMIZE_CLIENT_SECRET`, redirect URI `<app URL>/api/valuemize/callback`). A team member clicks **Connect valuemize** on the dashboard once and approves access with their valuemize account; the agent then acts with that account's permissions. Tokens are stored encrypted and refreshed automatically (`src/lib/valuemize-mcp.ts`). `/api/valuemize/tools` lists the server's tools.
+- **Real valuemize:** the app connects to the valuemize MCP server (`VALUEMIZE_MCP_URL`, default the ETH sandbox) over OAuth (authorization code flow with PKCE, scopes `mcp:read mcp:write`). Locally it registers itself as a client (dynamic client registration, no secret). The ETH sandbox allows that only for localhost, so the live site uses a manual OAuth client created in valuemize under Access Management → AI apps, with the redirect URL `https://valuemax-five.vercel.app/api/valuemize/callback` (`VALUEMIZE_CLIENT_ID`, `VALUEMIZE_CLIENT_SECRET` in Vercel). A team member clicks **Connect valuemize** on the dashboard once and approves access with their valuemize account; the agent then acts with that account's permissions. Tokens are stored encrypted and refreshed automatically (`src/lib/valuemize-mcp.ts`). `/api/valuemize/tools` lists the server's tools.
   - **New parts** come from `list-projects`, `list-variants` and `get-bom`: every part (a MATERIAL leaf that is bought or not decided yet) without a cost in its variants. They are mirrored into the agent's store with their variants (`src/lib/valuemize-sync.ts`), at most every 10 minutes or on **Reload from valuemize**. valuemize holds no sales volumes, so requests for quotation assume `VALUEMIZE_ANNUAL_UNITS` (default 1,000) per variant.
   - **Syncing a quote** writes a BUY cost with method `DetailedQuote` (calculation type `ActualCost`, supplier, price tier, lot size) with `set-node-cost`, creates the supplier with `create-supplier` if valuemize does not know it, and recalculates the project with `calculate-project`. A later quote updates the same cost.
   - Only projects the connected account may edit can be written to; the Coffetto portfolio projects in the sandbox are read-only. The demo development project is "Coffetto Home Cappuccino 2027".
@@ -173,7 +173,7 @@ npm run build
 | Password (`APP_PASSWORD`) | Off |
 | Claude key | Set in Vercel as `ANTRHOPIC_API_KEY` (this spelling is accepted alongside `ANTHROPIC_API_KEY`) |
 | Claude spend cap | CHF 5 per day (`CLAUDE_DAILY_BUDGET_CHF`), shown in the sidebar |
-| valuemize MCP | ETH sandbox; a team member clicks **Connect valuemize** on the dashboard once |
+| valuemize MCP | ETH sandbox, manual OAuth client "Valuemize Agentic Studio" (`VALUEMIZE_CLIENT_ID`, `VALUEMIZE_CLIENT_SECRET`); a team member clicks **Connect valuemize** on the dashboard once |
 | Recommendation e-mails | `AGENT_NOTIFY_EMAILS` |
 | Demo MCP token (`MCP_TOKEN`) | Not set yet: `/api/mcp` is open |
 

@@ -120,6 +120,23 @@ export async function rfqPdf(r: {
   return pdf.save();
 }
 
+/**
+ * The supplier reply used by "Simulate a supplier reply" (test mode): a deterministic price
+ * between 86 % and 100 % of the target price (a part without one gets a typical price for its
+ * commodity), a lead time, and the quotation PDF.
+ */
+export async function simulatedQuote(enquiryId: string, part: { partNumber: string; name: string; price: number; commodity: string }, supplierName: string, annualVolume: number) {
+  let h = 0;
+  for (const c of enquiryId) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const typical: Record<string, number> = { electronics: 14.8, valves: 9.6, plastics: 2.4, "sheet metal": 6.9, cabling: 3.3, fans: 11.5, "aluminium enclosures": 18 };
+  const base = part.price > 0 ? part.price : (typical[part.commodity] ?? 4.2);
+  const unitPrice = Math.round(base * (0.86 + (h % 140) / 1000) * 100) / 100;
+  const leadTimeWeeks = 6 + (h % 14);
+  const reference = `Q-${part.partNumber}-${(h % 9000) + 1000}`;
+  const pdf = await quotePdf({ supplierName, partNumber: part.partNumber, partName: part.name, unitPrice, leadTimeWeeks, annualVolume, reference });
+  return { unitPrice, leadTimeWeeks, reference, filename: `Quotation_${reference}.pdf`, pdf };
+}
+
 /** A supplier's quotation as a PDF (used for simulated supplier replies in test mode). */
 export async function quotePdf(q: {
   supplierName: string;

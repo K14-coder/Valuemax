@@ -7,7 +7,7 @@ import { autoProcessNewMail } from "@/lib/agent/auto";
 import { createRun, executeRun } from "@/lib/agent/pipeline";
 import { annualPartVolume } from "@/lib/costing";
 import { canSendTestMail, deliver, mailboxStatus, sendTestMail, syncInbox } from "@/lib/mail/mailbox";
-import { pdfText, quotePdf } from "@/lib/pdf";
+import { pdfText, simulatedQuote } from "@/lib/pdf";
 import { dismissQuote, setAutoSyncQuotes, syncAllQuotes, syncQuote } from "@/lib/quotes";
 import { requireMailboxUser } from "@/lib/session";
 import { db, newId, nowIso, resetDemoData } from "@/lib/store";
@@ -156,7 +156,7 @@ export async function loadFromValuemizeAction() {
   let text: string;
   try {
     const r = await loadFromValuemize();
-    text = `Loaded from valuemize: ${r.parts} purchased parts in ${r.projects} projects, ${r.newParts} without a price.`;
+    text = `Loaded from valuemize: ${r.parts} purchased parts in ${r.projects} project${r.projects === 1 ? "" : "s"}, ${r.newParts} without a price.`;
   } catch (e) {
     redirect(notice("/new-parts", `Loading from valuemize failed: ${e instanceof Error ? e.message : "unknown error"}`, "error"));
   }
@@ -207,20 +207,7 @@ export async function simulateSupplierReply(partId: string) {
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
   if (!m) redirect(notice("/new-parts", `Every request for ${part.partNumber} already has a reply.`, "error"));
 
-  // deterministic pseudo-random factor between 0.86 and 1.00 of the target price, based on the id;
-  // a part without a target price (e.g. fresh from valuemize) gets a typical price for its commodity
-  let h = 0;
-  for (const c of m.id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  const typical: Record<string, number> = { electronics: 14.8, valves: 9.6, plastics: 2.4, "sheet metal": 6.9, cabling: 3.3, fans: 11.5, "aluminium enclosures": 18 };
-  const base = part.price > 0 ? part.price : (typical[part.commodity] ?? 4.2);
-  const unitPrice = Math.round(base * (0.86 + (h % 140) / 1000) * 100) / 100;
-  const leadTimeWeeks = 6 + (h % 14);
-  const reference = `Q-${part.partNumber}-${(h % 9000) + 1000}`;
-  const pdf = await quotePdf({
-    supplierName: m.toName, partNumber: part.partNumber, partName: part.name, unitPrice, leadTimeWeeks,
-    annualVolume: annualPartVolume(w).get(part.id) ?? 0, reference,
-  });
-  const filename = `Quotation_${reference}.pdf`;
+  const { pdf, filename } = await simulatedQuote(m.id, part, m.toName, annualPartVolume(w).get(part.id) ?? 0);
   const body = `Dear Cost Management team,
 
 thank you for your request for quotation for ${part.partNumber}. Please find our quotation attached.

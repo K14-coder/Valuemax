@@ -70,7 +70,12 @@ async function clientFor(redirectUri: string): Promise<OAuthClient> {
     cache: "no-store",
   });
   const data = (await r.json().catch(() => ({}))) as { client_id?: string; error?: string; error_description?: string };
-  if (!r.ok || !data.client_id) throw new Error(`valuemize refused to register the app: ${data.error_description || data.error || `HTTP ${r.status}`}`);
+  if (!r.ok || !data.client_id)
+    throw new Error(
+      `valuemize refused to register the app (${data.error_description || data.error || `HTTP ${r.status}`}). ` +
+        `Create a manual OAuth client in valuemize (Access Management → AI apps) with the redirect URL ${redirectUri}, ` +
+        "then set VALUEMIZE_CLIENT_ID and VALUEMIZE_CLIENT_SECRET.",
+    );
   await kv.set(REG_PREFIX + redirectUri, { clientId: data.client_id, redirectUri, registeredAt: nowIso() } satisfies Registered);
   return { clientId: data.client_id, clientSecret: "" };
 }

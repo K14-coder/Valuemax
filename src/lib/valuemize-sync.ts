@@ -15,6 +15,8 @@ import { callValuemize, valuemizeConnected } from "./valuemize-mcp";
 const LAST_LOAD = "valuemize-last-load";
 /** Planning assumption for RFQs: annual units per variant (valuemize holds no sales volumes). */
 const ANNUAL_UNITS = Number(process.env.VALUEMIZE_ANNUAL_UNITS) || 1000;
+/** Optional: only these valuemize project ids are watched (comma-separated); default all. */
+const PROJECT_IDS = (process.env.VALUEMIZE_PROJECT_IDS ?? "").split(/[,\s]+/).filter(Boolean).map(Number).filter(Number.isFinite);
 
 type VmzProject = { id: number; name: string; currencyCode: string };
 type VmzVariant = { id: number; name: string; description?: string; mainFactoryId?: string };
@@ -44,7 +46,7 @@ export async function lastValuemizeLoad() {
 // rough purchasing category from the part name, so the rule-based fallback can pick suppliers
 function commodityFor(name: string) {
   const n = name.toLowerCase();
-  if (/pcb|sensor|board|electronic|display|controller|module|chip|wifi|bluetooth/.test(n)) return "electronics";
+  if (/pcb|sensor|board|electronic|display|controller|control unit|ecu|led|module|chip|wifi|bluetooth/.test(n)) return "electronics";
   if (/plastic|abs|pp\b|pa6|polymer|silicone|rubber|seal|tub(e|ing)/.test(n)) return "plastics";
   if (/steel|sheet|panel|housing|bracket|frame|chassis/.test(n)) return "sheet metal";
   if (/alu/.test(n)) return "aluminium enclosures";
@@ -58,7 +60,7 @@ const num = (s: string | null | undefined) => (s == null ? 0 : Number(s) || 0);
 
 /** Mirror valuemize's unpriced purchased parts (and their variants) into the agent's store. */
 export async function loadFromValuemize(): Promise<LoadResult> {
-  const projects = await callValuemize<VmzProject[]>("list-projects");
+  const projects = (await callValuemize<VmzProject[]>("list-projects")).filter((p) => !PROJECT_IDS.length || PROJECT_IDS.includes(p.id));
   const [existingParts, existingVariants] = await Promise.all([db.all("parts"), db.all("variants")]);
   const localPart = new Map(existingParts.map((p) => [p.id, p]));
   const products: Product[] = [];
@@ -124,7 +126,7 @@ export async function loadFromValuemize(): Promise<LoadResult> {
       variants.push({
         id: `vmz-v${v.id}`,
         productId,
-        name: project.name.includes(v.name) ? project.name : `${project.name} ${v.name}`,
+        name: v.name, // the product (project) name is shown next to it
         status: "planned", // not counted in cost impacts of price signals
         salesPrice: 0,
         annualUnits: prev?.annualUnits ?? ANNUAL_UNITS,
