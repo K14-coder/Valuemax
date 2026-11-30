@@ -1,6 +1,7 @@
 import "server-only";
 import { db, kv, nowIso, type Offer } from "./store";
 import { updatePartVariantPrice } from "./valuemize";
+import { writeQuoteToValuemize } from "./valuemize-sync";
 
 // Supplier quotes ("New Supplier Quotes"). Quotes are recorded by the agent's follow-up step
 // when a supplier offer arrives in the mailbox. Syncing a quote writes its price into valuemize
@@ -25,6 +26,13 @@ export const quoteStatus = (o: Offer) => o.status ?? "pending";
 export async function syncQuote(offerId: string, how: "manual" | "auto" = "manual") {
   const o = await db.get("offers", offerId);
   if (!o || quoteStatus(o) === "synced") return null;
+  if (!(o.unitPrice > 0)) throw new Error(`The quote from ${o.supplierName} has no valid price.`);
+  const part = await db.get("parts", o.partId);
+  // a part from the real valuemize: write the quote there first (BUY cost + recalculation)
+  if (part?.vmz) {
+    const { calculationId } = await writeQuoteToValuemize(part, o);
+    await db.put("parts", { ...part, vmz: { ...part.vmz, calculationId } });
+  }
   const result = await updatePartVariantPrice({
     partId: o.partId,
     price: o.unitPrice,

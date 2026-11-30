@@ -20,19 +20,28 @@ function signedPct(line: string): number | null {
   return v / 100;
 }
 
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A regex that finds any known part number (longest first, so "PN1000051" is not read as "PN100005"). */
+function partNumberRe(parts: Part[]) {
+  const nums = [...new Set(parts.map((p) => p.partNumber).filter(Boolean))].sort((a, b) => b.length - a.length);
+  return nums.length ? new RegExp(`(?<![A-Za-z0-9])(?:${nums.map(escapeRe).join("|")})(?![A-Za-z0-9])`, "i") : /VM-\d{4}/i;
+}
+
 export function rulesDetect(mail: InboxMail, materials: Material[], parts: Part[]): DetectResult {
   const text = `${mail.subject}\n${mail.body}`;
   const lines = text.split(/\n/);
   const byNumber = new Map(parts.map((p) => [p.partNumber.toLowerCase(), p]));
+  const numRe = partNumberRe(parts);
 
   // Supplier offer in reply to an enquiry (format of simulated replies and typical quotes)
   const priceMatch = text.match(/unit price[^\d]{0,20}([\d.,]+)/i);
-  const partMatch = text.match(/VM-\d{4}/i);
+  const partMatch = text.match(numRe);
   if (priceMatch && partMatch) {
     const part = byNumber.get(partMatch[0].toLowerCase());
     const unitPrice = parseFloat(priceMatch[1].replace(/,/g, ""));
     const lead = text.match(/lead time[^\d]{0,20}(\d+)\s*weeks?/i);
-    if (part && !Number.isNaN(unitPrice)) {
+    if (part && Number.isFinite(unitPrice) && unitPrice > 0) {
       return {
         relevant: true,
         kind: "supplier_offer",
@@ -48,7 +57,7 @@ export function rulesDetect(mail: InboxMail, materials: Material[], parts: Part[
   for (const line of lines) {
     const p = signedPct(line);
     if (p === null || p === 0) continue;
-    const num = line.match(/VM-\d{4}/i);
+    const num = line.match(numRe);
     if (num) {
       const part = byNumber.get(num[0].toLowerCase());
       if (part) {

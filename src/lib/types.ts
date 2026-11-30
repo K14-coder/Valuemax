@@ -31,6 +31,8 @@ export type Part = {
   commodity: string; // purchasing category, e.g. "copper components"
   materials: MaterialContent[];
   lastReviewed: string | null; // ISO date of last manual cost review
+  // set for parts loaded from the real valuemize (a BUY node in a project's BOM)
+  vmz?: { projectId: number; nodeId: number; variantIds: number[] | null; calculationId?: number | null } | null;
 };
 
 export type Supplier = {
@@ -55,6 +57,7 @@ export type Variant = {
   labourCost: number; // EUR per unit (in-house assembly)
   overheadPct: number; // overhead on material cost, e.g. 0.08
   bom: BomLine[];
+  source?: "valuemize"; // mirrored from the real valuemize (only its new parts)
 };
 
 export type Product = {
@@ -62,6 +65,7 @@ export type Product = {
   name: string;
   description: string;
   variantIds: string[];
+  source?: "valuemize"; // a valuemize project, mirrored for its new parts
 };
 
 export type CostChange = {

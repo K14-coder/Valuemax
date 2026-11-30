@@ -1,5 +1,6 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 import { finishConnect } from "@/lib/valuemize-mcp";
+import { refreshFromValuemize } from "@/lib/valuemize-sync";
 
 // GET /api/valuemize/callback?code=…&state=…  (valuemize sends the browser back here)
 export async function GET(req: NextRequest) {
@@ -11,6 +12,8 @@ export async function GET(req: NextRequest) {
   if (!code || !state) return fail("valuemize did not return a sign-in code.");
   try {
     const next = await finishConnect(code, state, p.get("iss"));
+    // load the new parts right away
+    after(() => refreshFromValuemize(0).catch(() => {}));
     return NextResponse.redirect(new URL(`${next}${next.includes("?") ? "&" : "?"}valuemize=connected`, req.url));
   } catch (e) {
     return fail(e instanceof Error ? e.message : "Connecting valuemize failed.");

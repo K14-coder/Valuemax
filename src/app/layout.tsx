@@ -9,6 +9,7 @@ import { mailboxStatus } from "@/lib/mail/mailbox";
 import { getSession } from "@/lib/session";
 import { db, storageKind } from "@/lib/store";
 import { valuemizeStatus } from "@/lib/valuemize-mcp";
+import { inScope } from "@/lib/scope";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
@@ -53,7 +54,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   const requested = new Set(outbox.filter((o) => o.status === "sent").map((o) => o.partId));
   const counts = {
     "/recommendations": recs.filter((r) => r.status === "open").length,
-    "/new-parts": parts.filter((p) => p.status === "new" && !requested.has(p.id)).length,
+    "/new-parts": parts.filter((p) => p.status === "new" && inScope(p, vmz.connected) && !requested.has(p.id)).length,
     "/quotes": offers.filter((o) => (o.status ?? "pending") === "pending").length,
   };
   const claude = hasClaude();

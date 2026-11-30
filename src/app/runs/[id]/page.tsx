@@ -176,7 +176,7 @@ function PricingPartsView({ data }: { data: unknown }) {
       head={["Part", "Target price", "Volume / year", "Used in"]}
       rows={d.parts.map((p) => [
         <span key="p" className="font-medium">{p.partNumber} {p.name}</span>,
-        eur(p.targetPrice, 2),
+        p.targetPrice > 0 ? eur(p.targetPrice, 2) : "–",
         p.annualVolume.toLocaleString("en"),
         <span key="u" className="text-muted">{p.usedIn.join(", ")}</span>,
       ])}
@@ -304,13 +304,13 @@ function FollowUpView({ data, partName, isNewPart }: { data: unknown; partName: 
     <Table
       head={[`Offers for ${partName(d.partId)}`, "Unit price", `vs ${ref}`, "Lead time", `${ref === "target" ? "Below target" : "Saving"} / yr`]}
       rows={[
-        [<span key="c" className="text-muted">{ref === "target" ? "Target price" : "Current price"}</span>, eur(d.currentPrice, 2), "–", "–", "–"],
+        [<span key="c" className="text-muted">{ref === "target" ? "Target price" : "Current price"}</span>, d.currentPrice > 0 ? eur(d.currentPrice, 2) : "none yet", "–", "–", "–"],
         ...rows.map((o) => [
           <span key="s" className="font-medium">{o.supplierName}</span>,
           eur(o.unitPrice, 2),
-          pct(o.unitPrice / d.currentPrice - 1),
+          d.currentPrice > 0 ? pct(o.unitPrice / d.currentPrice - 1) : "–",
           o.leadTimeWeeks ? `${o.leadTimeWeeks} wk` : "–",
-          <span key="v" className={o.unitPrice < d.currentPrice ? "font-semibold text-brand" : "text-muted"}>{eur((d.currentPrice - o.unitPrice) * d.annualVolume)}</span>,
+          <span key="v" className={o.unitPrice < d.currentPrice ? "font-semibold text-brand" : "text-muted"}>{d.currentPrice > 0 ? eur((d.currentPrice - o.unitPrice) * d.annualVolume) : "–"}</span>,
         ]),
       ]}
     />

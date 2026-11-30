@@ -1,11 +1,15 @@
 import Link from "next/link";
-import { requestQuotes, requestQuotesForAll, simulateSupplierReply } from "../actions";
+import { loadFromValuemizeAction, requestQuotes, requestQuotesForAll, simulateSupplierReply } from "../actions";
 import { Notice } from "@/components/notice";
 import { Submit } from "@/components/submit";
 import { Badge, btn, Card, Empty, PageHeader } from "@/components/ui";
 import { eur } from "@/lib/costing";
 import { liveSend } from "@/lib/mail/mailbox";
 import { quoteStatus } from "@/lib/quotes";
+import { inScope, variantInScope } from "@/lib/scope";
+import { fmtDate } from "@/components/ui";
+import { valuemizeConnected } from "@/lib/valuemize-mcp";
+import { refreshFromValuemize } from "@/lib/valuemize-sync";
 import { db } from "@/lib/store";
 import { getPartsForProductVariant, getProductVariants } from "@/lib/valuemize";
 
@@ -14,7 +18,11 @@ import { getPartsForProductVariant, getProductVariants } from "@/lib/valuemize";
 
 export default async function NewPartsPage({ searchParams }: PageProps<"/new-parts">) {
   const sp = await searchParams;
-  const [variants, partsAll, outbox, offers] = await Promise.all([getProductVariants(), db.all("parts"), db.all("outbox"), db.all("offers")]);
+  const connected = await valuemizeConnected();
+  // with the real valuemize connected, its unpriced parts are loaded (at most every 10 minutes)
+  const load = connected ? await refreshFromValuemize() : null;
+  const [variantsAll, partsAll, outbox, offers] = await Promise.all([getProductVariants(), db.all("parts"), db.all("outbox"), db.all("offers")]);
+  const variants = variantsAll.filter((v) => variantInScope(v.variantId, connected));
   const isNew = new Set(partsAll.filter((p) => p.newPart || p.status === "new").map((p) => p.id));
   const groups = (
     await Promise.all(variants.map(async (v) => ({ v, data: await getPartsForProductVariant(v.variantId) })))
@@ -24,7 +32,7 @@ export default async function NewPartsPage({ searchParams }: PageProps<"/new-par
 
   const sentFor = (partId: string) => outbox.filter((o) => o.partId === partId && o.status === "sent");
   const quotesFor = (partId: string) => offers.filter((o) => o.partId === partId && quoteStatus(o) !== "dismissed");
-  const open = partsAll.filter((p) => p.status === "new");
+  const open = partsAll.filter((p) => p.status === "new" && inScope(p, connected));
   const notRequested = open.filter((p) => !sentFor(p.id).length);
   // demo helper while nothing goes to real suppliers
   const canSimulate = !liveSend();
@@ -37,24 +45,52 @@ export default async function NewPartsPage({ searchParams }: PageProps<"/new-par
         subtitle={
           <>
             Engineering added these parts to product variants in valuemize; they have no supplier or quote yet. Loaded through the valuemize MCP tools{" "}
-            <code className="font-mono text-xs">get_product_variants</code> and <code className="font-mono text-xs">get_parts_for_product_variant</code>.
+            {connected ? (
+              <>
+                <code className="font-mono text-xs">list-projects</code>, <code className="font-mono text-xs">list-variants</code> and{" "}
+                <code className="font-mono text-xs">get-bom</code>
+              </>
+            ) : (
+              <>
+                <code className="font-mono text-xs">get_product_variants</code> and <code className="font-mono text-xs">get_parts_for_product_variant</code>
+              </>
+            )}
+            .
             One click is your approval: the pricing agent finds suppliers and e-mails each a request for quotation with an RFQ PDF. It reads the
             quotes that come back, also from PDFs, and lists them under <Link href="/quotes" className="text-brand underline">Supplier quotes</Link>.
           </>
         }
         actions={
-          notRequested.length > 0 && (
-            <form action={requestQuotesForAll}>
-              <Submit className={btn.primary} pendingText="Starting…">
-                Request Quotes for All Parts ({notRequested.length})
-              </Submit>
-            </form>
-          )
+          <>
+            {connected && (
+              <form action={loadFromValuemizeAction}>
+                <Submit className={btn.ghost} pendingText="Loading…">Reload from valuemize</Submit>
+              </form>
+            )}
+            {notRequested.length > 0 && (
+              <form action={requestQuotesForAll}>
+                <Submit className={btn.primary} pendingText="Starting…">
+                  Request Quotes for All Parts ({notRequested.length})
+                </Submit>
+              </form>
+            )}
+          </>
         }
       />
+      {connected && load && (
+        <p className={`-mt-3 mb-5 text-xs ${load.error ? "text-bad" : "text-muted"}`}>
+          {load.error
+            ? `Loading from valuemize failed: ${load.error}`
+            : `Live from valuemize (eth-sandbox): ${load.parts} purchased parts in ${load.projects} projects checked ${fmtDate(load.at)}; ${load.newParts} without a price.`}
+        </p>
+      )}
       {groups.length === 0 ? (
         <Card>
-          <Empty>No new parts in valuemize right now.</Empty>
+          <Empty>
+            {connected
+              ? "Every purchased part in valuemize has a price. When engineering adds a part to a variant without a cost, it shows up here."
+              : "No new parts in valuemize right now."}
+          </Empty>
         </Card>
       ) : (
         <div className="space-y-6">
@@ -65,7 +101,7 @@ export default async function NewPartsPage({ searchParams }: PageProps<"/new-par
                 <span className="flex flex-wrap items-center gap-2 normal-case tracking-normal">
                   <span className="text-sm font-semibold text-ink">{v.name}</span>
                   <span className="text-xs font-normal text-muted">{v.productName}</span>
-                  {v.status === "planned" && <Badge tone="dark">Planned</Badge>}
+                  {v.variantId.startsWith("vmz-") ? <Badge tone="green">valuemize</Badge> : v.status === "planned" && <Badge tone="dark">Planned</Badge>}
                 </span>
               }
             >
@@ -96,8 +132,8 @@ export default async function NewPartsPage({ searchParams }: PageProps<"/new-par
                           <td className="px-3 py-3 text-muted">{p.commodity}</td>
                           <td className="px-3 py-3 text-right">{p.annualVolume.toLocaleString("en")}</td>
                           <td className="px-3 py-3 text-right">
-                            {eur(p.price, 2)}
-                            <div className="text-xs text-muted">{p.priceType}</div>
+                            {p.price > 0 ? eur(p.price, 2) : "–"}
+                            <div className="text-xs text-muted">{p.price > 0 ? p.priceType : "no price yet"}</div>
                           </td>
                           <td className="px-3 py-3">
                             {priced ? (

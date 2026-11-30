@@ -11,6 +11,7 @@ import { quoteStatus } from "@/lib/quotes";
 import { db } from "@/lib/store";
 import { loadWorld } from "@/lib/valuemize";
 import { valuemizeStatus } from "@/lib/valuemize-mcp";
+import { inScope } from "@/lib/scope";
 
 export default async function Dashboard({ searchParams }: PageProps<"/">) {
   const sp = await searchParams;
@@ -19,16 +20,18 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
     mailboxStatus(), valuemizeStatus(),
   ]);
   const vol = annualPartVolume(w);
-  const parts = [...w.parts.values()].filter((p) => (vol.get(p.id) ?? 0) > 0 && p.status !== "new");
+  const parts = [...w.parts.values()].filter((p) => (vol.get(p.id) ?? 0) > 0 && p.status !== "new" && !p.vmz);
+  const marketProducts = products.filter((p) => p.source !== "valuemize");
   const spend = parts.reduce((s, p) => s + p.price * (vol.get(p.id) ?? 0), 0);
   const requested = new Set(outbox.filter((o) => o.status === "sent").map((o) => o.partId));
-  const newParts = [...w.parts.values()].filter((p) => p.status === "new");
+  const newParts = [...w.parts.values()].filter((p) => p.status === "new" && inScope(p, vmz.connected));
   const waiting = newParts.filter((p) => !requested.has(p.id));
   const pendingQuotes = offers.filter((o) => quoteStatus(o) === "pending");
   const openRecs = recs.filter((r) => r.status === "open");
   const recent = runs.sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 7);
   const recipients = notifyRecipients();
   const variantsPerProduct = (id: string) => w.variants.filter((v) => v.productId === id && v.status !== "planned").length;
+  const seriesVariants = w.variants.filter((v) => v.status !== "planned" && !v.source).length;
   const str = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 
   return (
@@ -53,7 +56,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
             The agent searches current prices for every material in a product&apos;s bills of materials, recalculates each variant and recommends what to do.
           </p>
           <ul className="mt-2 divide-y divide-line">
-            {products.sort((a, b) => a.id.localeCompare(b.id)).map((p) => (
+            {marketProducts.sort((a, b) => a.id.localeCompare(b.id)).map((p) => (
               <li key={p.id} className="flex items-center justify-between gap-3 px-5 py-3">
                 <div className="min-w-0">
                   <div className="text-sm font-medium">{p.name}</div>
@@ -82,7 +85,7 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
         <Stat label="New parts without quotes" value={waiting.length} hint={`${newParts.length} new part${newParts.length === 1 ? "" : "s"} in valuemize variants`} href="/new-parts" />
         <Stat label="Quotes to sync" value={pendingQuotes.length} hint="received, not yet written to valuemize" href="/quotes" />
         <Stat label="Open recommendations" value={openRecs.length} hint={`${eur(openRecs.reduce((s, r) => s + r.costImpactPerYear, 0))} / year at stake`} href="/recommendations" />
-        <Stat label="Spend watched" value={eur(spend / 1e6, 1) + "M"} hint={`${parts.length} parts in ${w.variants.filter((v) => v.status !== "planned").length} variants, per year`} />
+        <Stat label="Spend watched" value={eur(spend / 1e6, 1) + "M"} hint={`${parts.length} parts in ${seriesVariants} variants, per year`} />
       </div>
 
       <Card title="Connections" className="mt-6">
@@ -94,8 +97,8 @@ export default async function Dashboard({ searchParams }: PageProps<"/">) {
                 {vmz.connected
                   ? `Connected to ${vmz.server} by ${vmz.connectedBy}, ${fmtDate(vmz.connectedAt)}.${vmz.lastError ? ` Last error: ${vmz.lastError}` : ""}`
                   : vmz.configured
-                    ? "Not connected yet. Sign in once with a valuemize account; the agent then reads parts and writes quote prices through the MCP tools."
-                    : "Not set up: add VALUEMIZE_CLIENT_ID and VALUEMIZE_CLIENT_SECRET. Until then the agent works on built-in demo data."}
+                    ? "Not connected yet. Sign in once with a valuemize account; the agent then reads new parts and writes quote prices through the MCP tools. Until then it works on built-in demo data."
+                    : "Not set up. Until then the agent works on built-in demo data."}
               </div>
             </div>
             {vmz.connected ? (

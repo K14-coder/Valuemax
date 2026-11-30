@@ -12,6 +12,9 @@ import { dismissQuote, setAutoSyncQuotes, syncAllQuotes, syncQuote } from "@/lib
 import { requireMailboxUser } from "@/lib/session";
 import { db, newId, nowIso, resetDemoData } from "@/lib/store";
 import { disconnectValuemize } from "@/lib/valuemize-mcp";
+import { loadFromValuemize } from "@/lib/valuemize-sync";
+import { inScope } from "@/lib/scope";
+import { valuemizeConnected } from "@/lib/valuemize-mcp";
 import { loadWorld } from "@/lib/valuemize";
 
 function startRun(run: Awaited<ReturnType<typeof createRun>>) {
@@ -32,7 +35,7 @@ export async function checkProduct(productId: string) {
 
 /** "Check market prices" for every product, one run each. */
 export async function checkAllProducts() {
-  const products = (await db.all("products")).sort((a, b) => a.id.localeCompare(b.id));
+  const products = (await db.all("products")).filter((p) => p.source !== "valuemize").sort((a, b) => a.id.localeCompare(b.id));
   const runs: Awaited<ReturnType<typeof createRun>>[] = [];
   for (const p of products) runs.push(await createRun({ kind: "manual", productId: p.id }));
   after(async () => {
@@ -143,19 +146,39 @@ export async function requestQuotes(partIds: string[]) {
 
 /** "Request Quotes for All Parts": every new part no request has been sent for yet. */
 export async function requestQuotesForAll() {
-  const [parts, outbox] = await Promise.all([db.all("parts"), db.all("outbox")]);
+  const [parts, outbox, connected] = await Promise.all([db.all("parts"), db.all("outbox"), valuemizeConnected()]);
   const requested = new Set(outbox.filter((o) => o.status === "sent").map((o) => o.partId));
-  await requestQuotes(parts.filter((p) => p.status === "new" && !requested.has(p.id)).map((p) => p.id));
+  await requestQuotes(parts.filter((p) => p.status === "new" && inScope(p, connected) && !requested.has(p.id)).map((p) => p.id));
+}
+
+/** "Reload from valuemize": read the projects again and mirror their unpriced parts. */
+export async function loadFromValuemizeAction() {
+  let text: string;
+  try {
+    const r = await loadFromValuemize();
+    text = `Loaded from valuemize: ${r.parts} purchased parts in ${r.projects} projects, ${r.newParts} without a price.`;
+  } catch (e) {
+    redirect(notice("/new-parts", `Loading from valuemize failed: ${e instanceof Error ? e.message : "unknown error"}`, "error"));
+  }
+  redirect(notice("/new-parts", text));
 }
 
 export async function syncQuoteAction(id: string) {
-  await syncQuote(id);
+  try {
+    await syncQuote(id);
+  } catch (e) {
+    redirect(notice("/quotes", `Sync failed: ${e instanceof Error ? e.message : "unknown error"}`, "error"));
+  }
   revalidatePath("/quotes");
   revalidatePath("/new-parts");
 }
 
 export async function syncAllQuotesAction() {
-  await syncAllQuotes();
+  try {
+    await syncAllQuotes();
+  } catch (e) {
+    redirect(notice("/quotes", `Sync failed: ${e instanceof Error ? e.message : "unknown error"}`, "error"));
+  }
   revalidatePath("/quotes");
   revalidatePath("/new-parts");
 }
@@ -184,10 +207,13 @@ export async function simulateSupplierReply(partId: string) {
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
   if (!m) redirect(notice("/new-parts", `Every request for ${part.partNumber} already has a reply.`, "error"));
 
-  // deterministic pseudo-random factor between 0.86 and 1.00 of the target price, based on the id
+  // deterministic pseudo-random factor between 0.86 and 1.00 of the target price, based on the id;
+  // a part without a target price (e.g. fresh from valuemize) gets a typical price for its commodity
   let h = 0;
   for (const c of m.id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  const unitPrice = Math.round(part.price * (0.86 + (h % 140) / 1000) * 100) / 100;
+  const typical: Record<string, number> = { electronics: 14.8, valves: 9.6, plastics: 2.4, "sheet metal": 6.9, cabling: 3.3, fans: 11.5, "aluminium enclosures": 18 };
+  const base = part.price > 0 ? part.price : (typical[part.commodity] ?? 4.2);
+  const unitPrice = Math.round(base * (0.86 + (h % 140) / 1000) * 100) / 100;
   const leadTimeWeeks = 6 + (h % 14);
   const reference = `Q-${part.partNumber}-${(h % 9000) + 1000}`;
   const pdf = await quotePdf({

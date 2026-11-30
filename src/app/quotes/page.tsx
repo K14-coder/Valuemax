@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { dismissQuoteAction, setAutoSyncQuotesAction, syncAllQuotesAction, syncQuoteAction } from "../actions";
 import { MailButton } from "@/components/mail-dialog";
+import { Notice } from "@/components/notice";
 import { mailView } from "@/components/mail-view";
 import { Submit } from "@/components/submit";
 import { Badge, btn, Card, Empty, fmtDate, PageHeader } from "@/components/ui";
@@ -15,7 +16,8 @@ const statusBadge: Record<NonNullable<Offer["status"]>, { tone: "green" | "warn"
   dismissed: { tone: "neutral", label: "Dismissed" },
 };
 
-export default async function QuotesPage() {
+export default async function QuotesPage({ searchParams }: PageProps<"/quotes">) {
+  const sp = await searchParams;
   const [offers, parts, auto, inbox, outbox] = await Promise.all([db.all("offers"), db.all("parts"), autoSyncQuotes(), db.all("inbox"), db.all("outbox")]);
   const partById = new Map(parts.map((p) => [p.id, p]));
   const mailById = new Map(inbox.map((m) => [m.id, m]));
@@ -29,6 +31,7 @@ export default async function QuotesPage() {
 
   return (
     <>
+      <Notice notice={typeof sp.notice === "string" ? sp.notice : undefined} error={typeof sp.error === "string" ? sp.error : undefined} />
       <PageHeader
         title="New supplier quotes"
         subtitle="Quotes the agent found in supplier replies, in the mail text or in an attached PDF, matched to their part. Syncing writes the price into valuemize through the MCP tool update_part_variant_price (price type “quote”); for a new part the quoting supplier becomes its supplier."
@@ -110,9 +113,7 @@ export default async function QuotesPage() {
                       <td className="px-3 py-3 text-right font-medium">{eur(q.unitPrice, 2)}</td>
                       <td className="px-3 py-3 text-right">
                         {ref ? <span className={q.unitPrice <= ref ? "text-brand" : "text-bad"}>{pct(q.unitPrice / ref - 1)}</span> : "–"}
-                        <div className="text-xs text-muted">
-                          {eur(ref, 2)} {part?.priceType ?? "standard"}
-                        </div>
+                        <div className="text-xs text-muted">{ref ? `${eur(ref, 2)} ${part?.priceType ?? "standard"}` : "no price before"}</div>
                       </td>
                       <td className="px-3 py-3 text-right">{q.leadTimeWeeks ? `${q.leadTimeWeeks} wk` : "–"}</td>
                       <td className="px-3 py-3 text-muted">

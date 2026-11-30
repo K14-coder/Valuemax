@@ -124,6 +124,7 @@ async function mailFlow(ctx: RunCtx, mailId: string) {
     return { summary: `${labelKind(result.kind)}: ${result.summary}`, data: result, value: result };
   });
 
+  if (detected.offer && !(detected.offer.unitPrice > 0)) detected.offer = null; // no usable price
   if (detected.offer) {
     await ctx.skip(["map", "assess", "decide"], "Not needed: this mail is a supplier offer.");
     await followUpOffer(ctx, mail.id, mail.from, mail.fromName, detected.offer);
@@ -333,13 +334,13 @@ async function followUpOffer(
     const qm = quoteMail({
       partNumber: part.partNumber, partName: part.name, supplierName: quote.supplierName, unitPrice: quote.unitPrice,
       leadTimeWeeks: quote.leadTimeWeeks,
-      reference: { label: isNewPart ? "target price" : "current price", price: part.price },
+      reference: part.price > 0 ? { label: isNewPart ? "target price" : "current price", price: part.price } : null,
       quoteCount: offers.length, best: { supplierName: best.supplierName, unitPrice: best.unitPrice },
       synced: autoSynced, fromPdf, runId: ctx.run.id,
     });
     const notified = notifiedText(await notifyTeam({ runId: ctx.run.id, kind: "quote", ...qm }));
     const summary = isNewPart
-      ? `${offers.length} quote(s) for new part ${part.partNumber} ${part.name}. Best: ${best.supplierName} at ${eur(best.unitPrice, 2)} (target ${eur(part.price, 2)})${best.leadTimeWeeks ? `, ${best.leadTimeWeeks} weeks lead time` : ""}.${quoteNote}`
+      ? `${offers.length} quote(s) for new part ${part.partNumber} ${part.name}. Best: ${best.supplierName} at ${eur(best.unitPrice, 2)}${part.price > 0 ? ` (target ${eur(part.price, 2)})` : ""}${best.leadTimeWeeks ? `, ${best.leadTimeWeeks} weeks lead time` : ""}.${quoteNote}`
       : cmp.summary + quoteNote;
     const pdfNote = fromPdf ? " Price read from the attached PDF." : "";
     // a new part has no current price to renegotiate; its quotes are handled on the quotes page
@@ -384,7 +385,7 @@ async function pricingFlow(ctx: RunCtx, partIds: string[]) {
     const list = partIds.map((id) => w.parts.get(id)).filter((p): p is NonNullable<typeof p> => Boolean(p) && p!.status === "new");
     return {
       summary: list.length
-        ? `${list.length} new part(s) from valuemize (get_parts_for_product_variant): ${list.map((p) => `${p.partNumber} ${p.name}`).join(", ")}.`
+        ? `${list.length} new part(s) from valuemize (${list.some((p) => p.vmz) ? "get-bom, live" : "get_parts_for_product_variant"}): ${list.map((p) => `${p.partNumber} ${p.name}`).join(", ")}.`
         : "None of the selected parts still needs a quote.",
       data: { kind: "pricing", parts: list.map((p) => ({ partId: p.id, partNumber: p.partNumber, name: p.name, commodity: p.commodity, targetPrice: p.price, annualVolume: vol.get(p.id) ?? 0, usedIn: usedIn(p.id) })) },
       value: list,

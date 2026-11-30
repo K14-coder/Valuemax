@@ -9,23 +9,33 @@ import { kv, nowIso } from "./store";
 // dashboard); the refresh token is stored encrypted and every agent run uses it from then on.
 //
 //   VALUEMIZE_MCP_URL        the MCP endpoint (default: the ETH sandbox)
-//   VALUEMIZE_CLIENT_ID      the OAuth client created in valuemize
-//   VALUEMIZE_CLIENT_SECRET  its secret (Vercel only, never in the repo)
+//   VALUEMIZE_CLIENT_ID      optional: an OAuth client created by hand in valuemize
+//   VALUEMIZE_CLIENT_SECRET  its secret, if it has one (Vercel only, never in the repo)
 //
-// Redirect URI to register with the client: <app URL>/api/valuemize/callback
+// Without VALUEMIZE_CLIENT_ID the app registers itself with valuemize (OAuth dynamic client
+// registration) as a public client that uses PKCE, once per redirect URI, and keeps the client ID.
+// Redirect URI: <app URL>/api/valuemize/callback
 
 export const VALUEMIZE_MCP_URL = (process.env.VALUEMIZE_MCP_URL || "https://eth-sandbox.valuemize.io/api/mcp").trim();
 const SCOPES = "mcp:read mcp:write";
 const KEY = "valuemize-oauth";
 const STATE_PREFIX = "valuemize-oauth-state:";
 
-const clientId = () => process.env.VALUEMIZE_CLIENT_ID?.trim() || "";
-const clientSecret = () => process.env.VALUEMIZE_CLIENT_SECRET?.trim() || "";
+const REG_PREFIX = "valuemize-client:";
+const envClientId = () => process.env.VALUEMIZE_CLIENT_ID?.trim() || "";
+const envClientSecret = () => process.env.VALUEMIZE_CLIENT_SECRET?.trim() || "";
 
-/** The OAuth client is configured, so valuemize can be connected. */
-export const valuemizeConfigured = () => Boolean(clientId());
+/** valuemize can be connected (with a configured client, or by registering one). */
+export const valuemizeConfigured = () => Boolean(VALUEMIZE_MCP_URL);
 
-type ServerMeta = { issuer: string; authorization_endpoint: string; token_endpoint: string; revocation_endpoint?: string };
+type ServerMeta = {
+  issuer: string;
+  authorization_endpoint: string;
+  token_endpoint: string;
+  registration_endpoint?: string;
+  revocation_endpoint?: string;
+};
+type OAuthClient = { clientId: string; clientSecret: string };
 let metaCache: ServerMeta | null = null;
 
 async function serverMeta(): Promise<ServerMeta> {
@@ -37,6 +47,34 @@ async function serverMeta(): Promise<ServerMeta> {
   return metaCache;
 }
 
+type Registered = { clientId: string; redirectUri: string; registeredAt: string };
+
+/** The OAuth client for this redirect URI: the configured one, a registered one, or a new registration. */
+async function clientFor(redirectUri: string): Promise<OAuthClient> {
+  if (envClientId()) return { clientId: envClientId(), clientSecret: envClientSecret() };
+  const known = await kv.get<Registered>(REG_PREFIX + redirectUri);
+  if (known) return { clientId: known.clientId, clientSecret: "" };
+  const meta = await serverMeta();
+  if (!meta.registration_endpoint) throw new Error("valuemize does not let apps register themselves: set VALUEMIZE_CLIENT_ID.");
+  const r = await fetch(meta.registration_endpoint, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({
+      client_name: "Valuemize Agent Studio",
+      redirect_uris: [redirectUri],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+      scope: SCOPES,
+    }),
+    cache: "no-store",
+  });
+  const data = (await r.json().catch(() => ({}))) as { client_id?: string; error?: string; error_description?: string };
+  if (!r.ok || !data.client_id) throw new Error(`valuemize refused to register the app: ${data.error_description || data.error || `HTTP ${r.status}`}`);
+  await kv.set(REG_PREFIX + redirectUri, { clientId: data.client_id, redirectUri, registeredAt: nowIso() } satisfies Registered);
+  return { clientId: data.client_id, clientSecret: "" };
+}
+
 type Stored = {
   accessToken: string; // encrypted
   refreshToken: string | null; // encrypted
@@ -45,9 +83,10 @@ type Stored = {
   connectedAt: string;
   connectedBy: string;
   lastError?: string | null;
+  clientId: string; // the client the tokens belong to (needed to refresh them)
 };
 
-type PendingState = { verifier: string; redirectUri: string; connectedBy: string; next: string; exp: number };
+type PendingState = { verifier: string; redirectUri: string; connectedBy: string; next: string; exp: number; clientId: string };
 
 type TokenResponse = { access_token: string; refresh_token?: string; expires_in?: number; scope?: string; token_type?: string };
 
@@ -55,15 +94,15 @@ const s256 = async (verifier: string) => b64url(await sha256(verifier));
 
 /** Step 1: the URL that sends the team member to valuemize's sign-in and consent page. */
 export async function startConnect(redirectUri: string, connectedBy: string, next = "/") {
-  if (!valuemizeConfigured()) throw new Error("VALUEMIZE_CLIENT_ID is not set.");
   const meta = await serverMeta();
+  const client = await clientFor(redirectUri);
   const state = randomToken(16);
   const verifier = randomToken(48);
-  await kv.set(STATE_PREFIX + state, { verifier, redirectUri, connectedBy, next, exp: Date.now() + 600_000 } satisfies PendingState);
+  await kv.set(STATE_PREFIX + state, { verifier, redirectUri, connectedBy, next, exp: Date.now() + 600_000, clientId: client.clientId } satisfies PendingState);
   const url = new URL(meta.authorization_endpoint);
   url.search = new URLSearchParams({
     response_type: "code",
-    client_id: clientId(),
+    client_id: client.clientId,
     redirect_uri: redirectUri,
     scope: SCOPES,
     state,
@@ -74,10 +113,11 @@ export async function startConnect(redirectUri: string, connectedBy: string, nex
   return url.toString();
 }
 
-async function tokenRequest(params: Record<string, string>): Promise<TokenResponse> {
+async function tokenRequest(params: Record<string, string>, clientId: string): Promise<TokenResponse> {
   const meta = await serverMeta();
-  const body = new URLSearchParams({ ...params, client_id: clientId(), resource: VALUEMIZE_MCP_URL });
-  if (clientSecret()) body.set("client_secret", clientSecret());
+  const body = new URLSearchParams({ ...params, client_id: clientId, resource: VALUEMIZE_MCP_URL });
+  // a hand-made client may have a secret; a registered public client relies on PKCE
+  if (envClientSecret() && clientId === envClientId()) body.set("client_secret", envClientSecret());
   const r = await fetch(meta.token_endpoint, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
@@ -90,7 +130,7 @@ async function tokenRequest(params: Record<string, string>): Promise<TokenRespon
   return data;
 }
 
-async function save(t: TokenResponse, connectedBy: string, previous?: Stored) {
+async function save(t: TokenResponse, connectedBy: string, clientId: string, previous?: Stored) {
   const secret = appSecret();
   const stored: Stored = {
     accessToken: await encrypt(t.access_token, secret),
@@ -101,6 +141,7 @@ async function save(t: TokenResponse, connectedBy: string, previous?: Stored) {
     connectedAt: previous?.connectedAt ?? nowIso(),
     connectedBy,
     lastError: null,
+    clientId,
   };
   await kv.set(KEY, stored);
   return stored;
@@ -113,8 +154,11 @@ export async function finishConnect(code: string, state: string, iss: string | n
   if (!pending || pending.exp < Date.now()) throw new Error("The sign-in link expired or was already used. Click Connect valuemize again.");
   const meta = await serverMeta();
   if (iss && iss !== meta.issuer) throw new Error("The sign-in answer did not come from valuemize.");
-  const t = await tokenRequest({ grant_type: "authorization_code", code, redirect_uri: pending.redirectUri, code_verifier: pending.verifier });
-  await save(t, pending.connectedBy);
+  const t = await tokenRequest(
+    { grant_type: "authorization_code", code, redirect_uri: pending.redirectUri, code_verifier: pending.verifier },
+    pending.clientId,
+  );
+  await save(t, pending.connectedBy, pending.clientId);
   return pending.next;
 }
 
@@ -148,8 +192,8 @@ async function accessToken(force = false): Promise<string> {
   // one refresh at a time per instance, so a rotated refresh token is not used twice
   refreshing ??= (async () => {
     try {
-      const t = await tokenRequest({ grant_type: "refresh_token", refresh_token: await decrypt(s.refreshToken!, secret) });
-      await save(t, s.connectedBy, s);
+      const t = await tokenRequest({ grant_type: "refresh_token", refresh_token: await decrypt(s.refreshToken!, secret) }, s.clientId);
+      await save(t, s.connectedBy, s.clientId, s);
       return t.access_token;
     } catch (e) {
       await kv.set(KEY, { ...s, lastError: e instanceof Error ? e.message : String(e) } satisfies Stored);
