@@ -32,9 +32,6 @@ Triggers: a mail in the mailbox ("Run agent on this mail", or "Process N new" fo
 
 The control flow is plain code (`pipeline.ts`); Claude (`claude-opus-5-5`) is called inside individual steps with structured outputs. Without `ANTHROPIC_API_KEY` every step runs a deterministic rule-based fallback (`rules.ts`), so the whole app works offline. The banner at the top of the app shows which mode is active.
 
-## Pitch video voice-over
-
-`node scripts/voiceover.mjs voices` and `node scripts/voiceover.mjs generate --voice <id>` turn the texts in `video/voiceover/scenes.json` into MP3s with ElevenLabs (`video/voiceover/out/`, not committed). The key goes in `video/.env.elevenlabs` (ignored by Git), never in the repo or a chat.
 
 ## Pricing new parts
 
@@ -143,25 +140,6 @@ npm run build
 | Claude spend cap | CHF 5 per day (`CLAUDE_DAILY_BUDGET_CHF`), shown in the sidebar |
 | MCP token (`MCP_TOKEN`) | Not set yet: `/api/mcp` is open |
 
-## Connecting the mailbox
 
-Valuemax reads mail over IMAP and sends over SMTP with an app password, so any normal mail provider works. Use a mailbox that is **only for Valuemax**: its password then opens nothing else.
-
-1. **Create the mailbox**, for example a free Gmail account, or a new address on your own domain at Infomaniak.
-2. **Create an app password**:
-   - Gmail: turn on 2-Step Verification, then https://myaccount.google.com/apppasswords → create one named "Valuemax". IMAP is on by default.
-   - Infomaniak: the mailbox password works; if two-factor login is on, create an application password in the Infomaniak manager.
-   - GMX: enable "POP3/IMAP access" in the mailbox settings.
-3. **Vercel** → Settings → Environment Variables (Production), then redeploy:
-   - `MAILBOX_ADDRESS`: the mailbox address
-   - `MAIL_PASSWORD`: the app password (mark it Sensitive; never put it in the repo)
-   - `MAIL_PROVIDER`: `gmail`, `infomaniak` or `gmx` (detected automatically for gmail.com, gmx.* and ik.me addresses; required for your own domain). Other providers: set `MAIL_IMAP_HOST` and `MAIL_SMTP_HOST` instead.
-   - optional: `MAIL_USER` if the login name differs from the address; `CRON_SECRET` so only Vercel can trigger the daily sync
-4. **Test**: open **Mailbox** → **Sync now**; send a price notice to the address from another account and run the agent on it; approve an enquiry in the outbox (it arrives in the Valuemax mailbox as `[TEST for …]`), reply to it, **Sync now** and run the agent on the reply.
-5. **Go live** only when the suppliers' real addresses are in the drafts: set `MAIL_LIVE_SEND=true` and redeploy.
-
-Syncing never marks mail as read. Sent enquiries are filed in the mailbox's Sent folder (Gmail does this itself).
-
-### Alternative: Outlook.com through Microsoft
 
 Outlook.com does not accept app passwords, so an Outlook mailbox needs a Microsoft app registration instead (`MS_CLIENT_ID`, `MS_CLIENT_SECRET`; register with "Personal Microsoft accounts" allowed, redirect URI `https://valuemax-five.vercel.app/api/auth/callback`, delegated Graph permissions `Mail.ReadWrite`, `Mail.Send`, `User.Read`, `offline_access`), then **Mailbox → Connect Outlook mailbox**. When `MAIL_PASSWORD` is set, the IMAP mailbox is used instead. The same registration can provide optional team sign-in (`AUTH_ALLOWED_EMAILS`).
