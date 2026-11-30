@@ -22,7 +22,7 @@ export default async function NewPartsPage({ searchParams }: PageProps<"/new-par
   // with the real valuemize connected, its unpriced parts are loaded (at most every 10 minutes)
   const load = connected ? await refreshFromValuemize() : null;
   const [variantsAll, partsAll, outbox, offers] = await Promise.all([getProductVariants(), db.all("parts"), db.all("outbox"), db.all("offers")]);
-  const variants = variantsAll.filter((v) => variantInScope(v.variantId, connected));
+  const variants = variantsAll.filter((v) => variantInScope(v, connected));
   const isNew = new Set(partsAll.filter((p) => p.newPart || p.status === "new").map((p) => p.id));
   const groups = (
     await Promise.all(variants.map(async (v) => ({ v, data: await getPartsForProductVariant(v.variantId) })))

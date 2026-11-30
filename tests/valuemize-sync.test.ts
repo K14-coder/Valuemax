@@ -112,3 +112,15 @@ test("a PDF quote for a real part number is matched, and syncing writes it to va
   assert.equal(set2.args.calculationId, 900, "the same cost calculation is updated");
   assert.ok(calls.some((c) => c.name === "create-supplier" && c.args.id === "NORDIC_BOARDS_OY"));
 });
+
+test("the project filter also hides parts loaded from other projects before it was set", async () => {
+  const { inScope, variantInScope } = await import("../src/lib/scope");
+  const part = { vmz: { projectId: 5, nodeId: 2, variantIds: null } };
+  process.env.VALUEMIZE_PROJECT_IDS = "6";
+  assert.equal(inScope(part, true), false);
+  assert.equal(variantInScope({ variantId: "vmz-v10", productId: "vmz-p5" }, true), false);
+  assert.equal(variantInScope({ variantId: "vmz-v12", productId: "vmz-p6" }, true), true);
+  delete process.env.VALUEMIZE_PROJECT_IDS;
+  assert.equal(inScope(part, true), true);
+  assert.equal(inScope(part, false), false, "demo mode never shows valuemize parts");
+});

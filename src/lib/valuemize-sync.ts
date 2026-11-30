@@ -1,6 +1,7 @@
 import "server-only";
 import { db, kv, nowIso } from "./store";
 import type { Part, Product, Variant } from "./types";
+import { valuemizeProjectIds } from "./scope";
 import { callValuemize, valuemizeConnected } from "./valuemize-mcp";
 
 // Bridge between the real valuemize (MCP) and the agent.
@@ -15,8 +16,6 @@ import { callValuemize, valuemizeConnected } from "./valuemize-mcp";
 const LAST_LOAD = "valuemize-last-load";
 /** Planning assumption for RFQs: annual units per variant (valuemize holds no sales volumes). */
 const ANNUAL_UNITS = Number(process.env.VALUEMIZE_ANNUAL_UNITS) || 1000;
-/** Optional: only these valuemize project ids are watched (comma-separated); default all. */
-const PROJECT_IDS = (process.env.VALUEMIZE_PROJECT_IDS ?? "").split(/[,\s]+/).filter(Boolean).map(Number).filter(Number.isFinite);
 
 type VmzProject = { id: number; name: string; currencyCode: string };
 type VmzVariant = { id: number; name: string; description?: string; mainFactoryId?: string };
@@ -60,7 +59,9 @@ const num = (s: string | null | undefined) => (s == null ? 0 : Number(s) || 0);
 
 /** Mirror valuemize's unpriced purchased parts (and their variants) into the agent's store. */
 export async function loadFromValuemize(): Promise<LoadResult> {
-  const projects = (await callValuemize<VmzProject[]>("list-projects")).filter((p) => !PROJECT_IDS.length || PROJECT_IDS.includes(p.id));
+  // optional: only the projects in VALUEMIZE_PROJECT_IDS (comma-separated); default all
+  const only = valuemizeProjectIds();
+  const projects = (await callValuemize<VmzProject[]>("list-projects")).filter((p) => !only.length || only.includes(p.id));
   const [existingParts, existingVariants] = await Promise.all([db.all("parts"), db.all("variants")]);
   const localPart = new Map(existingParts.map((p) => [p.id, p]));
   const products: Product[] = [];
