@@ -1,7 +1,7 @@
 // Team sign-in. Pure helpers (no next/headers), so the proxy can use them.
 //
 // Sign-in is ON when AUTH_ALLOWED_EMAILS lists the team's e-mail addresses and a way to sign in
-// exists: an e-mail login link (sent from the Valuemax mailbox, so MAIL_PASSWORD must be set) or
+// exists: an e-mail login link (sent from the agent mailbox, so MAIL_PASSWORD must be set) or
 // Microsoft sign-in (MS_CLIENT_ID, MS_CLIENT_SECRET). Without the list the site is public.
 
 import { sign, verify } from "./crypto";
@@ -33,7 +33,7 @@ export function microsoftConfigured() {
   return msConfig() !== null;
 }
 
-/** Login links can be e-mailed from the Valuemax mailbox (IMAP/SMTP). */
+/** Login links can be e-mailed from the agent mailbox (IMAP/SMTP). */
 export function emailLoginAvailable() {
   return Boolean(process.env.MAIL_PASSWORD);
 }
@@ -54,7 +54,8 @@ export function appSecret(): string {
   const s = process.env.SESSION_SECRET?.trim() || process.env.MS_CLIENT_SECRET?.trim();
   if (s) return s;
   if (process.env.MAIL_PASSWORD) return `valuemax-session-v1:${process.env.MAIL_PASSWORD}`;
-  throw new Error("No SESSION_SECRET, MS_CLIENT_SECRET or MAIL_PASSWORD configured");
+  if (process.env.VALUEMIZE_CLIENT_SECRET) return `agent-studio-session-v1:${process.env.VALUEMIZE_CLIENT_SECRET.trim()}`;
+  throw new Error("No SESSION_SECRET, MS_CLIENT_SECRET, MAIL_PASSWORD or VALUEMIZE_CLIENT_SECRET configured");
 }
 
 export async function createSession(email: string, name: string) {

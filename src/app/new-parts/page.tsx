@@ -1,8 +1,10 @@
 import Link from "next/link";
-import { requestQuotes, requestQuotesForAll } from "../actions";
+import { requestQuotes, requestQuotesForAll, simulateSupplierReply } from "../actions";
+import { Notice } from "@/components/notice";
 import { Submit } from "@/components/submit";
 import { Badge, btn, Card, Empty, PageHeader } from "@/components/ui";
 import { eur } from "@/lib/costing";
+import { liveSend } from "@/lib/mail/mailbox";
 import { quoteStatus } from "@/lib/quotes";
 import { db } from "@/lib/store";
 import { getPartsForProductVariant, getProductVariants } from "@/lib/valuemize";
@@ -10,7 +12,8 @@ import { getPartsForProductVariant, getProductVariants } from "@/lib/valuemize";
 // Parts introduced in product variants that have no supplier or quote yet. Loaded with the
 // same valuemize calls the MCP server exposes (get_product_variants, get_parts_for_product_variant).
 
-export default async function NewPartsPage() {
+export default async function NewPartsPage({ searchParams }: PageProps<"/new-parts">) {
+  const sp = await searchParams;
   const [variants, partsAll, outbox, offers] = await Promise.all([getProductVariants(), db.all("parts"), db.all("outbox"), db.all("offers")]);
   const isNew = new Set(partsAll.filter((p) => p.newPart || p.status === "new").map((p) => p.id));
   const groups = (
@@ -23,17 +26,20 @@ export default async function NewPartsPage() {
   const quotesFor = (partId: string) => offers.filter((o) => o.partId === partId && quoteStatus(o) !== "dismissed");
   const open = partsAll.filter((p) => p.status === "new");
   const notRequested = open.filter((p) => !sentFor(p.id).length);
+  // demo helper while nothing goes to real suppliers
+  const canSimulate = !liveSend();
 
   return (
     <>
+      <Notice notice={typeof sp.notice === "string" ? sp.notice : undefined} error={typeof sp.error === "string" ? sp.error : undefined} />
       <PageHeader
         title="New parts"
         subtitle={
           <>
-            Parts in valuemize product variants that have no supplier or quote yet, loaded through the valuemize MCP tools{" "}
+            Engineering added these parts to product variants in valuemize; they have no supplier or quote yet. Loaded through the valuemize MCP tools{" "}
             <code className="font-mono text-xs">get_product_variants</code> and <code className="font-mono text-xs">get_parts_for_product_variant</code>.
-            The pricing agent finds suppliers and e-mails them a request for quotation; replies show up under{" "}
-            <Link href="/quotes" className="text-brand underline">Supplier quotes</Link>.
+            One click is your approval: the pricing agent finds suppliers and e-mails each a request for quotation with an RFQ PDF. It reads the
+            quotes that come back, also from PDFs, and lists them under <Link href="/quotes" className="text-brand underline">Supplier quotes</Link>.
           </>
         }
         actions={
@@ -120,6 +126,13 @@ export default async function NewPartsPage() {
                               <Link href="/quotes" className="mt-2 inline-block text-xs text-brand hover:underline">
                                 See quotes
                               </Link>
+                            )}
+                            {canSimulate && !priced && sent.some((o) => !o.replyMailId && !o.testReplySentAt) && (
+                              <form action={simulateSupplierReply.bind(null, p.partId)} className="mt-2">
+                                <Submit className="text-xs text-muted underline hover:text-ink" pendingText="Replying…">
+                                  Simulate a supplier reply (PDF)
+                                </Submit>
+                              </form>
                             )}
                           </td>
                         </tr>

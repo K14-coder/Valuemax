@@ -8,14 +8,15 @@ import { authEnabled } from "@/lib/auth";
 import { mailboxStatus } from "@/lib/mail/mailbox";
 import { getSession } from "@/lib/session";
 import { db, storageKind } from "@/lib/store";
+import { valuemizeStatus } from "@/lib/valuemize-mcp";
 import "./globals.css";
 
 const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Valuemax – AI cost agent",
-  description: "AI cost agent on the valuemize MCP: detect price signals, map them to BOMs, recalculate, recommend, follow up.",
+  title: "Valuemize Agent Studio",
+  description: "AI agents on the valuemize MCP: price new parts in product variants, read supplier quotes, watch market prices and recommend what to do.",
 };
 
 export const dynamic = "force-dynamic";
@@ -34,25 +35,23 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
     return html(
       <main className="mx-auto max-w-xl px-4 py-10">
         <div className="mb-8">
-          <Logo subtitle="AI cost agent" />
+          <Logo subtitle="AI agents for cost engineering" />
         </div>
         {children}
       </main>,
     );
 
-  const [inbox, outbox, recs, mailbox, budget, parts, offers] = await Promise.all([
-    db.all("inbox"),
+  const [outbox, recs, mailbox, budget, parts, offers, vmz] = await Promise.all([
     db.all("outbox"),
     db.all("recommendations"),
     mailboxStatus(),
     budgetStatus(),
     db.all("parts"),
     db.all("offers"),
+    valuemizeStatus(),
   ]);
   const requested = new Set(outbox.filter((o) => o.status === "sent").map((o) => o.partId));
   const counts = {
-    "/inbox": inbox.filter((m) => !m.processed).length,
-    "/outbox": outbox.filter((m) => m.status === "draft").length,
     "/recommendations": recs.filter((r) => r.status === "open").length,
     "/new-parts": parts.filter((p) => p.status === "new" && !requested.has(p.id)).length,
     "/quotes": offers.filter((o) => (o.status ?? "pending") === "pending").length,
@@ -62,7 +61,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <div className="flex min-h-screen flex-col md:flex-row">
           <aside className="bg-charcoal px-4 py-4 text-white md:sticky md:top-0 md:h-screen md:w-60 md:shrink-0 md:py-6">
             <div className="mb-4 px-2 md:mb-8">
-              <Logo dark subtitle="AI cost agent" />
+              <Logo dark />
             </div>
             <Nav counts={counts} />
             <div className="mt-6 hidden space-y-2 px-2 text-[11px] text-white/50 md:block">
@@ -79,6 +78,10 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                 </div>
               )}
               <div>
+                valuemize:{" "}
+                <span className={vmz.connected ? "text-emerald-300" : "text-amber-300"}>{vmz.connected ? `MCP (${vmz.server})` : "demo data"}</span>
+              </div>
+              <div>
                 Storage: <span className={storageKind === "redis" ? "text-emerald-300" : "text-amber-300"}>{storageKind === "redis" ? "Redis" : "in-memory"}</span>
               </div>
               <div>
@@ -88,7 +91,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                     {mailbox.email} ({mailbox.liveSend ? "live sending" : "test mode"})
                   </span>
                 ) : (
-                  <span>outbox only, nothing is sent</span>
+                  <span>not connected (demo mails)</span>
                 )}
               </div>
               {session && (

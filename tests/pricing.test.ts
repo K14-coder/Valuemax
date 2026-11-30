@@ -55,7 +55,7 @@ test("pricing agent sends requests, the quote is matched and synced", async () =
   const r1 = await createRun({ kind: "mail", mailId: "mail-q1" });
   await executeRun(r1.id);
   const fu = (await db.get("runs", r1.id))!.steps.find((s) => s.key === "follow_up")!;
-  assert.match(fu.summary, /quote\(s\) for new part VM-4001.*Waiting on the New Supplier Quotes page/);
+  assert.match(fu.summary, /quote\(s\) for new part VM-4001.*Waiting on the Supplier quotes page/);
   const q1 = (await db.all("offers")).find((o) => o.mailId === "mail-q1")!;
   assert.deepEqual([q1.status, q1.unitPrice, q1.enquiryId, q1.supplierName], ["pending", 139, rfq.id, rfq.toName]);
   assert.equal((await db.get("parts", "p-4001"))!.status, "new", "auto-sync is off by default");

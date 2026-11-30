@@ -13,7 +13,7 @@ export default async function VerifyLoginPage({ searchParams }: PageProps<"/logi
 
   return (
     <>
-      <PageHeader title="Sign in to Valuemax" />
+      <PageHeader title="Sign in to Valuemize Agent Studio" />
       <Card className="max-w-lg">
         <div className="space-y-4 p-5 text-sm">
           {pending ? (

@@ -1,11 +1,11 @@
-// The Valuemax mark: a two-tone V whose value blade breaks out of the badge.
+// The Valuemize Agent Studio mark: a two-tone V whose value blade breaks out of the badge.
 // The blade is white inside the badge and badge-coloured outside it, so the tip reads on light and
 // dark grounds alike. `inverse` is the white badge for green grounds.
 
 export function LogoMark({ className, inverse = false, id = "vmx-badge" }: { className?: string; inverse?: boolean; id?: string }) {
   const badge = inverse ? "#ffffff" : "#12935a";
   return (
-    <svg viewBox="0 0 72 72" className={className} role="img" aria-label="Valuemax">
+    <svg viewBox="0 0 72 72" className={className} role="img" aria-label="Valuemize Agent Studio">
       <defs>
         <clipPath id={id}>
           <rect x="0" y="8" width="64" height="64" rx="18" />
@@ -27,8 +27,9 @@ export function Logo({ dark = false, subtitle }: { dark?: boolean; subtitle?: st
     <div className="flex items-center gap-2.5">
       <LogoMark className="-mt-1 h-9 w-9 shrink-0" id={dark ? "vmx-badge-side" : "vmx-badge-page"} />
       <div>
-        <div className={`text-[17px] font-bold leading-tight tracking-tight ${dark ? "text-white" : "text-ink"}`}>
-          Value<span className={dark ? "text-emerald-300" : "text-brand"}>max</span>
+        <div className={`text-[16px] font-bold leading-[1.1] tracking-tight ${dark ? "text-white" : "text-ink"}`}>
+          Valuemize
+          <span className={`block ${dark ? "text-emerald-300" : "text-brand"}`}>Agent Studio</span>
         </div>
         {subtitle && <div className={`text-[11px] ${dark ? "text-white/50" : "text-muted"}`}>{subtitle}</div>}
       </div>

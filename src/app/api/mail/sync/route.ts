@@ -20,10 +20,10 @@ export async function GET(req: NextRequest) {
     const result = await syncInbox();
     const pending = (await pendingMailIds()).length;
     // respond now; the agent keeps working after the response
-    if (pending) after(() => autoProcessNewMail().catch((e) => console.error("[valuemax] auto-process", e)));
+    if (pending) after(() => autoProcessNewMail().catch((e) => console.error("[agent-studio] auto-process", e)));
     return NextResponse.json({ ...result, analysing: pending });
   } catch (e) {
-    console.error("[valuemax] mail sync", e);
+    console.error("[agent-studio] mail sync", e);
     return NextResponse.json({ error: e instanceof Error ? e.message : "sync failed" }, { status: 500 });
   }
 }

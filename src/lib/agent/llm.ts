@@ -7,7 +7,7 @@ import type { DetectedChange, InboxMail, Material, Part, Supplier } from "../typ
 import { assertBudget, BudgetExceededError, recordUsage } from "./budget";
 import { DecideSchema, DetectSchema, MarketSchema, type DecideResult, type DetectResult, type EnquiryDraft } from "./schemas";
 
-export const MODEL = process.env.VALUEMAX_MODEL || "claude-opus-5-5";
+export const MODEL = process.env.AGENT_MODEL || process.env.VALUEMAX_MODEL || "claude-opus-5-5";
 
 // The Vercel project stores the key as ANTRHOPIC_API_KEY (sic); accept that spelling too.
 const apiKey = () => process.env.ANTHROPIC_API_KEY || process.env.ANTRHOPIC_API_KEY;
@@ -156,7 +156,7 @@ ${UNTRUSTED_NOTE}`,
 /**
  * Supplier research for one critical part. Claude may search the web for
  * alternative suppliers and drafts enquiries with a tool. The tool only
- * writes drafts into our outbox; nothing is ever sent from here.
+ * stores drafts that are attached to a recommendation; nothing is ever sent from here.
  */
 export async function claudeSupplierResearch(args: {
   part: Part;
@@ -170,7 +170,7 @@ export async function claudeSupplierResearch(args: {
   const draftTool = betaZodTool({
     name: "draft_enquiry",
     description:
-      "Save an enquiry e-mail as a DRAFT in the operator outbox. A human reviews and approves every draft; nothing is sent automatically. Call once per supplier (max 3).",
+      "Save an enquiry e-mail as a DRAFT. It is attached to a recommendation for the cost manager, who approves it before anything is sent; nothing is sent automatically. Call once per supplier (max 3).",
     inputSchema: z.object({
       supplierName: z.string(),
       email: z.string().describe("Contact address; for a new supplier found online use the address from its website, or 'unknown'"),
@@ -183,7 +183,7 @@ export async function claudeSupplierResearch(args: {
       if (drafts.length >= 3) return "Limit reached: at most 3 drafts per part.";
       const known = args.knownSuppliers.find((s) => s.name.toLowerCase() === input.supplierName.toLowerCase());
       drafts.push({ ...input, supplierId: known?.id ?? null });
-      return `Draft saved to outbox for ${input.supplierName}.`;
+      return `Draft saved for ${input.supplierName}.`;
     },
   });
 

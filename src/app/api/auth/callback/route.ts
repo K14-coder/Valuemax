@@ -20,7 +20,7 @@ function fail(req: NextRequest, message: string, known?: OAuthState["purpose"]) 
   // with sign-in off, connecting the mailbox is the only Microsoft flow
   const purpose = known ?? (authEnabled() ? "login" : "mailbox");
   // mailbox problems are shown on the Mailbox page, sign-in problems on the login page
-  const target = purpose === "mailbox" ? `/inbox?mailError=${encodeURIComponent(message)}` : `/login?error=${encodeURIComponent(message)}`;
+  const target = purpose === "mailbox" ? `/?error=${encodeURIComponent(message)}` : `/login?error=${encodeURIComponent(message)}`;
   const res = NextResponse.redirect(new URL(target, req.url));
   res.cookies.delete({ name: OAUTH_COOKIE, path: "/api/auth" });
   return res;
@@ -53,7 +53,7 @@ export async function GET(req: NextRequest) {
     await saveConnection(tokens, session?.email ?? "a site visitor (sign-in is off)");
     return res;
   } catch (e) {
-    console.error("[valuemax] auth callback", e);
+    console.error("[agent-studio] auth callback", e);
     return fail(req, e instanceof Error ? e.message : "Sign-in failed.", st.purpose);
   }
 }

@@ -5,7 +5,7 @@ import { imapConfig, smtpSend } from "./mail/imap";
 import { counter, kv } from "./store";
 
 // E-mail login links. A team member enters their address on /login; if it is on
-// AUTH_ALLOWED_EMAILS, a one-time link is e-mailed from the Valuemax mailbox. The link opens a
+// AUTH_ALLOWED_EMAILS, a one-time link is e-mailed from the agent mailbox. The link opens a
 // confirmation page whose button signs them in (mail scanners that open links do not use it up).
 //
 // - Links are only ever sent to addresses on the list, at most 5 per address per hour.
@@ -34,16 +34,16 @@ export async function requestLoginLink(emailRaw: string, baseUrl: string, next?:
   await smtpSend(c, {
     to: email,
     toName: email,
-    subject: "Your Valuemax sign-in link",
+    subject: "Your Valuemize Agent Studio sign-in link",
     text: `Hello,
 
-use this link to sign in to Valuemax. It works once and expires in ${LINK_MINUTES} minutes:
+use this link to sign in to Valuemize Agent Studio. It works once and expires in ${LINK_MINUTES} minutes:
 
 ${link}
 
 If you did not ask for it, you can ignore this e-mail.
 
-Valuemax`,
+Valuemize Agent Studio`,
   });
   return true;
 }

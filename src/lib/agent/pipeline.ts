@@ -4,6 +4,8 @@ import { simulatedMarket } from "../seed";
 import { db, newId, nowIso } from "../store";
 import type { AgentRun, DetectedChange, OutboxMail, Recommendation, RunStep, RunTrigger, StepKey } from "../types";
 import { deliver, mailboxStatus } from "../mail/mailbox";
+import { notifiedText, notifyTeam, quoteMail, recommendationMail } from "../notify";
+import { forAgent } from "../pdf";
 import { onQuoteRecorded } from "../quotes";
 import { catalogForPrompt, loadWorld, recordCostChanges } from "../valuemize";
 import {
@@ -103,7 +105,7 @@ export async function executeRun(runId: string) {
     else if (run.trigger.kind === "pricing") await pricingFlow(ctx, run.trigger.partIds);
     await ctx.finish();
   } catch (e) {
-    console.error("[valuemax] run failed", runId, e);
+    console.error("[agent-studio] run failed", runId, e);
     await ctx.skip(STEP_KEYS, "Not reached because an earlier step failed.");
     await ctx.finish(e);
   }
@@ -115,8 +117,8 @@ async function mailFlow(ctx: RunCtx, mailId: string) {
 
   const detected = await ctx.step<DetectResult>("detect", async () => {
     const result = await ctx.claudeOr(
-      async () => claudeDetect(mail, await catalogForPrompt()),
-      async () => rulesDetect(mail, await db.all("materials"), await db.all("parts")),
+      async () => claudeDetect(forAgent(mail), await catalogForPrompt()),
+      async () => rulesDetect(forAgent(mail), await db.all("materials"), await db.all("parts")),
     );
     await db.put("inbox", { ...mail, kind: result.kind, processed: true, runId: ctx.run.id });
     return { summary: `${labelKind(result.kind)}: ${result.summary}`, data: result, value: result };
@@ -207,11 +209,13 @@ async function impactFlow(ctx: RunCtx, changes: DetectedChange[], context: strin
     const recs: Recommendation[] = decision.recommendations
       .filter((r) => r.productId)
       .map((r) => ({ ...r, id: newId("rec"), createdAt: nowIso(), runId: ctx.run.id, status: "open" }));
-    if (recs.length) await db.put("recommendations", ...recs);
 
+    // Critical parts: the agent drafts supplier enquiries and attaches them to a "get new quotes"
+    // recommendation. Accepting it is the one approval; only then are the enquiries sent.
     const suppliers = await db.all("suppliers");
     const vol = annualPartVolume(w);
     const outbox: OutboxMail[] = [];
+    const enquiriesByRec = new Map<string, OutboxMail[]>();
     for (const cp of decision.criticalParts) {
       const part = w.parts.get(cp.partId);
       if (!part) continue;
@@ -232,16 +236,39 @@ async function impactFlow(ctx: RunCtx, changes: DetectedChange[], context: strin
           return current ? rulesEnquiries(part, current, alternatives, vol.get(part.id) ?? 0, impact?.changePct ?? 0) : [];
         },
       );
-      for (const e of enquiries)
-        outbox.push({
-          id: newId("out"), createdAt: nowIso(), updatedAt: nowIso(), runId: ctx.run.id, partId: part.id,
-          supplierId: e.supplierId, to: e.email, toName: e.supplierName, subject: e.subject, body: e.body,
-          reasoning: `${e.newSupplier ? "New supplier candidate. " : ""}${e.reasoning}`, status: "draft",
-        });
+      if (!enquiries.length) continue;
+      const recId = newId("rec");
+      const drafts: OutboxMail[] = enquiries.map((e) => ({
+        id: newId("out"), createdAt: nowIso(), updatedAt: nowIso(), runId: ctx.run.id, partId: part.id,
+        supplierId: e.supplierId, to: e.email, toName: e.supplierName, subject: e.subject, body: e.body,
+        reasoning: `${e.newSupplier ? "New supplier candidate. " : ""}${e.reasoning}`, status: "draft",
+      }));
+      outbox.push(...drafts);
+      enquiriesByRec.set(recId, drafts);
+      const variant = scoped.variants.find((v) => v.bom.some((l) => l.partId === part.id));
+      recs.push({
+        id: recId, createdAt: nowIso(), runId: ctx.run.id, productId: variant?.productId ?? "", variantId: null,
+        type: "renegotiate",
+        title: `Get new quotes for ${part.partNumber} ${part.name}`,
+        reasoning: `${cp.reason} The agent drafted ${drafts.length} request${drafts.length === 1 ? "" : "s"} for quotation (${drafts.map((d) => d.toName).join(", ")}).`,
+        costImpactPerYear: Math.round(Math.abs(impact?.annualImpact ?? 0)),
+        status: "open",
+        partId: part.id,
+        enquiryIds: drafts.map((d) => d.id),
+      });
     }
     if (outbox.length) await db.put("outbox", ...outbox);
+    if (recs.length) await db.put("recommendations", ...recs);
+
+    let notified = "";
+    if (recs.length) {
+      const mail = recommendationMail({
+        context, summary: decision.summary, annualImpact: assessment.totalAnnualImpact, recs, enquiries: enquiriesByRec, runId: ctx.run.id,
+      });
+      notified = notifiedText(await notifyTeam({ runId: ctx.run.id, kind: "recommendations", ...mail }));
+    }
     return {
-      summary: `${decision.summary} → ${recs.length} recommendation(s) for the cost manager, ${outbox.length} enquiry draft(s) in the outbox awaiting approval.`,
+      summary: `${decision.summary} → ${recs.length} recommendation(s) for the cost manager${outbox.length ? `, ${outbox.length} supplier enquiry draft(s) waiting for their approval` : ""}.${notified}`,
       data: { summary: decision.summary, recommendationIds: recs.map((r) => r.id), outboxIds: outbox.map((o) => o.id), criticalParts: decision.criticalParts },
       value: outbox.length,
     };
@@ -250,7 +277,7 @@ async function impactFlow(ctx: RunCtx, changes: DetectedChange[], context: strin
   await ctx.skip(
     ["follow_up"],
     drafts
-      ? `Waiting for supplier replies. Approve the ${drafts} draft(s) in the outbox; replies landing in the mailbox are compared automatically.`
+      ? `Waiting for the cost manager: accepting a "get new quotes" recommendation sends its ${drafts} enquiry draft(s). Replies are compared automatically.`
       : "No supplier enquiries needed.",
   );
 }
@@ -301,10 +328,20 @@ async function followUpOffer(
     const best = [...offers].sort((a, b) => a.unitPrice - b.unitPrice)[0];
     const quoteNote = autoSynced
       ? ` Synced to valuemize automatically (price type "quote").`
-      : " Waiting on the New Supplier Quotes page.";
+      : " Waiting on the Supplier quotes page.";
+    const fromPdf = Boolean(mail?.attachments?.some((a) => a.text && /unit price/i.test(a.text)) && !/unit price/i.test(mail?.body ?? ""));
+    const qm = quoteMail({
+      partNumber: part.partNumber, partName: part.name, supplierName: quote.supplierName, unitPrice: quote.unitPrice,
+      leadTimeWeeks: quote.leadTimeWeeks,
+      reference: { label: isNewPart ? "target price" : "current price", price: part.price },
+      quoteCount: offers.length, best: { supplierName: best.supplierName, unitPrice: best.unitPrice },
+      synced: autoSynced, fromPdf, runId: ctx.run.id,
+    });
+    const notified = notifiedText(await notifyTeam({ runId: ctx.run.id, kind: "quote", ...qm }));
     const summary = isNewPart
       ? `${offers.length} quote(s) for new part ${part.partNumber} ${part.name}. Best: ${best.supplierName} at ${eur(best.unitPrice, 2)} (target ${eur(part.price, 2)})${best.leadTimeWeeks ? `, ${best.leadTimeWeeks} weeks lead time` : ""}.${quoteNote}`
       : cmp.summary + quoteNote;
+    const pdfNote = fromPdf ? " Price read from the attached PDF." : "";
     // a new part has no current price to renegotiate; its quotes are handled on the quotes page
     if (!isNewPart && cmp.best && cmp.saving > 1000) {
       const variant = w.variants.find((v) => v.bom.some((l) => l.partId === part.id));
@@ -318,7 +355,7 @@ async function followUpOffer(
       });
     }
     return {
-      summary,
+      summary: summary + pdfNote + notified,
       data: { partId: part.id, currentPrice: part.price, annualVolume: vol, offers, enquiryId: enquiry?.id ?? null },
       value: null,
     };
@@ -409,12 +446,12 @@ async function pricingFlow(ctx: RunCtx, partIds: string[]) {
       }
     }
     const how = !mailbox.connected
-      ? "marked as sent (no mailbox connected, nothing left Valuemax)"
+      ? "marked as sent (no mailbox connected, nothing left the app)"
       : mailbox.liveSend
         ? `e-mailed to the suppliers from ${mailbox.email}`
         : `e-mailed in test mode to ${mailbox.email}`;
     return {
-      summary: `${sent} request(s) ${how}.${failed.length ? ` ${failed.length} not sent (${failed.join(", ")}): fix the address in the outbox and approve.` : ""} Quotes that come back are matched to the part and listed under New Supplier Quotes.`,
+      summary: `${sent} request(s) ${how}${sent && mailbox.connected ? ", each with the RFQ as a PDF" : ""}.${failed.length ? ` ${failed.length} not sent (${failed.join(", ")}).` : ""} Quotes that come back, in the mail or as a PDF, are matched to the part and listed under Supplier quotes.`,
       data: { sent, failed },
       value: null,
     };

@@ -8,10 +8,10 @@ import { authorizeUrl, LOGIN_SCOPES, MAILBOX_SCOPES } from "@/lib/mail/microsoft
 // GET /api/auth/login?purpose=mailbox → connect the Outlook mailbox (signed-in members only when sign-in is on)
 export async function GET(req: NextRequest) {
   const purpose = req.nextUrl.searchParams.get("purpose") === "mailbox" ? "mailbox" : "login";
-  const rawNext = req.nextUrl.searchParams.get("next") ?? (purpose === "mailbox" ? "/inbox" : "/");
+  const rawNext = req.nextUrl.searchParams.get("next") ?? "/";
   const next = rawNext.startsWith("/") && !rawNext.startsWith("//") ? rawNext : "/";
 
-  if (purpose === "login" ? !authEnabled() : !microsoftConfigured()) return NextResponse.redirect(new URL(purpose === "login" ? "/login" : "/inbox", req.url));
+  if (purpose === "login" ? !authEnabled() : !microsoftConfigured()) return NextResponse.redirect(new URL(purpose === "login" ? "/login" : "/", req.url));
   if (purpose === "mailbox" && authEnabled() && !(await readSession(req.cookies.get(SESSION_COOKIE)?.value)))
     return NextResponse.redirect(new URL(`/login?next=${encodeURIComponent(next)}`, req.url));
 
@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
     verifier: st.verifier,
     // let the user pick the shared mailbox account rather than their own
     selectAccount: purpose === "mailbox",
-    // pre-fill the only mailbox Valuemax accepts
+    // pre-fill the only mailbox the app accepts
     loginHint: purpose === "mailbox" ? MAILBOX_ADDRESS : undefined,
   });
   const res = NextResponse.redirect(url);

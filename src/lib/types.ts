@@ -1,6 +1,6 @@
-// Domain model for Valuemax: a mock of the valuemize system of record
+// Domain model for Valuemize Agent Studio: a local copy of the valuemize system of record
 // (materials, parts, suppliers, products, variants, BOMs, cost tracking)
-// plus the agent's own records (mailbox, outbox, runs, recommendations).
+// plus the agent's own records (mail, supplier requests, runs, recommendations, notifications).
 
 export type Material = {
   id: string;
@@ -78,6 +78,9 @@ export type CostChange = {
 
 export type MailDirection = "inbound" | "outbound";
 
+/** A file attached to an incoming mail. PDFs are read on import; only their text is stored. */
+export type MailAttachment = { filename: string; contentType: string; size: number; text?: string | null };
+
 export type InboxMail = {
   id: string;
   receivedAt: string;
@@ -91,6 +94,7 @@ export type InboxMail = {
   relatedEnquiryId?: string | null; // set when this mail answers an outbox enquiry
   source?: "demo" | "outlook" | "imap"; // synced from the connected mailbox (Outlook via Graph, or IMAP)
   conversationId?: string | null; // Outlook conversation, used to match replies to enquiries
+  attachments?: MailAttachment[];
 };
 
 export type OutboxStatus = "draft" | "approved" | "sent" | "discarded";
@@ -119,6 +123,7 @@ export type OutboxMail = {
   } | null;
   sendError?: string | null;
   testReplySentAt?: string | null; // a real test reply was e-mailed into our mailbox (test mode)
+  attachmentName?: string | null; // the RFQ PDF sent with it
 };
 
 export type RecommendationType =
@@ -139,6 +144,23 @@ export type Recommendation = {
   reasoning: string;
   costImpactPerYear: number; // EUR, positive = margin protected / gained
   status: "open" | "accepted" | "rejected";
+  partId?: string | null;
+  // supplier enquiries the agent drafted for this recommendation; accepting it sends them
+  enquiryIds?: string[];
+  decidedAt?: string | null;
+};
+
+/** An e-mail the agent sent to the team (recommendations, new quotes). */
+export type Notification = {
+  id: string;
+  createdAt: string;
+  runId: string | null;
+  kind: "recommendations" | "quote";
+  to: string[];
+  subject: string;
+  text: string;
+  status: "sent" | "not_sent";
+  note?: string | null; // why it was not sent, or what failed
 };
 
 export type StepKey = "detect" | "map" | "assess" | "decide" | "follow_up";

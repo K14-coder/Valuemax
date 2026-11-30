@@ -18,7 +18,7 @@ export async function requestLoginLinkAction(formData: FormData) {
   try {
     await requestLoginLink(email, await baseUrl(), next);
   } catch (e) {
-    console.error("[valuemax] login link", e);
+    console.error("[agent-studio] login link", e);
     redirect(`/login?error=${encodeURIComponent("The sign-in e-mail could not be sent. Please try again in a moment.")}`);
   }
   // same answer whether or not the address is on the list

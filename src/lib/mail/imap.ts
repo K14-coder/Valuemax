@@ -3,10 +3,12 @@ import { ImapFlow } from "imapflow";
 import { simpleParser, type AddressObject } from "mailparser";
 import nodemailer from "nodemailer";
 import { randomToken } from "../crypto";
+import { pdfText } from "../pdf";
+import type { MailAttachment } from "../types";
 
 // A mailbox reached over standard IMAP (read) and SMTP (send) with an app password,
 // e.g. Gmail, an Infomaniak mailbox or GMX. Configured entirely in Vercel:
-//   MAILBOX_ADDRESS  the only address Valuemax sends from and reads mail for
+//   MAILBOX_ADDRESS  the only address the app sends from and reads mail for
 //   MAIL_PASSWORD    the mailbox's (app) password; entered by the owner, never in the repo
 //   MAIL_PROVIDER    gmail | infomaniak | gmx (or MAIL_IMAP_HOST / MAIL_SMTP_HOST for others)
 //   MAIL_USER        login name if it differs from MAILBOX_ADDRESS
@@ -105,7 +107,10 @@ export type FetchedMail = {
   fromName: string;
   subject: string;
   body: string;
+  attachments: MailAttachment[];
 };
+
+const MAX_ATTACHMENTS = 5;
 
 const addresses = (a: AddressObject | AddressObject[] | undefined) =>
   (Array.isArray(a) ? a : a ? [a] : []).flatMap((o) => o.value.map((v) => (v.address ?? "").toLowerCase()));
@@ -121,6 +126,19 @@ export async function parseInboxMessage(source: Buffer, address: string, uid: nu
     (x): x is string => Boolean(x),
   );
   const sender = m.from?.value[0];
+  // PDF attachments (typically quotations) are read here; only their text is kept
+  const attachments: MailAttachment[] = [];
+  const isPdfPart = (a: { contentType: string; filename?: string }) => /pdf/i.test(a.contentType) || /\.pdf$/i.test(a.filename ?? "");
+  // inline parts are mostly signature images; PDFs count even when sent inline
+  for (const a of (m.attachments ?? []).filter((x) => x.contentDisposition !== "inline" || isPdfPart(x)).slice(0, MAX_ATTACHMENTS)) {
+    const isPdf = isPdfPart(a);
+    attachments.push({
+      filename: a.filename || (isPdf ? "attachment.pdf" : "attachment"),
+      contentType: isPdf ? "application/pdf" : a.contentType,
+      size: a.size,
+      text: isPdf ? await pdfText(a.content) : null,
+    });
+  }
   return {
     key: m.messageId || `uid-${uid}`,
     messageId: m.messageId ?? null,
@@ -130,6 +148,7 @@ export async function parseInboxMessage(source: Buffer, address: string, uid: nu
     fromName: sender?.name || sender?.address || "Unknown sender",
     subject: m.subject || "(no subject)",
     body: m.text ?? "",
+    attachments,
   };
 }
 
@@ -149,7 +168,7 @@ export async function imapFetchRecent(c: ImapConfig, days: number, max = 50): Pr
       const uids = await imap.search({ since, or: [{ to: c.address }, { cc: c.address }] }, { uid: true });
       if (!uids || !uids.length) return out;
       // source is fetched with BODY.PEEK, so messages stay unread in the mailbox
-      for await (const msg of imap.fetch(uids.slice(-max), { uid: true, source: { maxLength: 2_000_000 }, internalDate: true }, { uid: true })) {
+      for await (const msg of imap.fetch(uids.slice(-max), { uid: true, source: { maxLength: 8_000_000 }, internalDate: true }, { uid: true })) {
         if (!msg.source) continue;
         const mail = await parseInboxMessage(msg.source, c.address, msg.uid, msg.internalDate instanceof Date ? msg.internalDate : null);
         if (mail) out.push(mail);
@@ -166,16 +185,28 @@ export async function imapFetchRecent(c: ImapConfig, days: number, max = 50): Pr
 /** Send one plain-text mail. From is always MAILBOX_ADDRESS. Returns the Message-ID we set. */
 export async function smtpSend(
   c: ImapConfig,
-  m: { to: string; toName: string; subject: string; text: string; fromName?: string; inReplyTo?: string; references?: string[] },
+  m: {
+    to: string;
+    toName: string;
+    subject: string;
+    text: string;
+    fromName?: string;
+    inReplyTo?: string;
+    references?: string[];
+    attachments?: { filename: string; content: Uint8Array; contentType?: string }[];
+  },
 ) {
-  const messageId = `<valuemax-${randomToken(12)}@${c.address.split("@")[1]}>`;
+  const messageId = `<agent-studio-${randomToken(12)}@${c.address.split("@")[1]}>`;
   const message = {
     // the display name may vary (test mails), the address never does
-    from: { name: m.fromName ?? "Valuemax", address: c.address },
+    from: { name: m.fromName ?? "Valuemize Agent Studio", address: c.address },
     to: { name: m.toName, address: m.to },
     subject: m.subject,
     text: m.text,
     messageId,
+    ...(m.attachments?.length
+      ? { attachments: m.attachments.map((a) => ({ filename: a.filename, content: Buffer.from(a.content), contentType: a.contentType ?? "application/pdf" })) }
+      : {}),
     ...(m.inReplyTo ? { inReplyTo: m.inReplyTo, references: m.references ?? [m.inReplyTo] } : {}),
   };
   // build the raw message once: it is sent over SMTP and filed in "Sent" over IMAP
@@ -192,7 +223,7 @@ export async function smtpSend(
   } catch (e) {
     throw explainMailError(e, c);
   }
-  if (!c.savesSent) await fileInSent(c, raw).catch((e) => console.error("[valuemax] could not file sent mail", e));
+  if (!c.savesSent) await fileInSent(c, raw).catch((e) => console.error("[agent-studio] could not file sent mail", e));
   return messageId;
 }
 

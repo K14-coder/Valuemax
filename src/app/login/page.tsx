@@ -14,14 +14,14 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
 
   return (
     <>
-      <PageHeader title="Sign in to Valuemax" subtitle="Valuemax is limited to the team members on the list." />
+      <PageHeader title="Sign in to Valuemize Agent Studio" subtitle="Valuemize Agent Studio is limited to the team members on the list." />
       <Card className="max-w-lg">
         <div className="space-y-4 p-5 text-sm">
           {typeof error === "string" && <div className="rounded-lg border border-bad/30 bg-bad-soft px-3 py-2 text-bad">{error}</div>}
           {!enabled ? (
             <>
               <p className="text-muted">
-                Sign-in is not turned on, so Valuemax is open to anyone with the link. It switches on when{" "}
+                Sign-in is not turned on, so the app is open to anyone with the link. It switches on when{" "}
                 <code className="font-mono">AUTH_ALLOWED_EMAILS</code> lists the team&apos;s e-mail addresses in the Vercel project.
               </p>
               <Link href="/" className={btn.ghost}>Go to the dashboard</Link>

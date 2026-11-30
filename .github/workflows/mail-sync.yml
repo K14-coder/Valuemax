@@ -1,4 +1,4 @@
-# Fetches new mail into Valuemax every 30 minutes; the app then analyses it in the background.
+# Fetches new mail into Valuemize Agent Studio every 30 minutes; the app then analyses it in the background.
 # GitHub may start scheduled jobs 10-20 minutes late. "Run workflow" on the Actions tab runs it now.
 name: Mail sync
 
@@ -18,7 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Sync the Valuemax mailbox
+      - name: Sync the agent mailbox
         env:
           APP_URL: ${{ vars.APP_URL || 'https://valuemax-five.vercel.app' }}
           # optional; must match CRON_SECRET in Vercel if that is set

@@ -7,6 +7,7 @@ import type {
   CostChange,
   InboxMail,
   Material,
+  Notification,
   OutboxMail,
   Part,
   Product,
@@ -48,6 +49,7 @@ type Collections = {
   runs: AgentRun;
   recommendations: Recommendation;
   offers: Offer;
+  notifications: Notification;
 };
 export type CollectionName = keyof Collections;
 
@@ -121,7 +123,7 @@ class TcpRedisBackend implements Backend {
   private client() {
     gTcp.__valuemaxTcp ??= (async () => {
       const c = createClient({ url: this.url, socket: { connectTimeout: 5000 } });
-      c.on("error", (e) => console.error("[valuemax] redis error", e));
+      c.on("error", (e) => console.error("[agent-studio] redis error", e));
       await c.connect();
       return c;
     })().catch((e) => {
@@ -223,7 +225,7 @@ export const storageKind: "redis" | "memory" = redisUrl || upstash ? "redis" : "
 
 const ALL: CollectionName[] = [
   "materials", "parts", "suppliers", "products", "variants", "costChanges",
-  "inbox", "outbox", "runs", "recommendations", "offers",
+  "inbox", "outbox", "runs", "recommendations", "offers", "notifications",
 ];
 
 let seeding: Promise<void> | null = null;

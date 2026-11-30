@@ -115,7 +115,7 @@ test("only valuemax2026@outlook.com can be connected", async () => {
   try {
     await assert.rejects(
       mb.saveConnection({ access_token: "a", refresh_token: "r", expires_in: 3600, scope: "" }, "team@example.com"),
-      /not the Valuemax mailbox/,
+      /not the agent mailbox/,
     );
     // the existing (correct) connection is untouched
     const st = await mb.mailboxStatus();

@@ -1,12 +1,15 @@
-import Link from "next/link";
 import { notFound } from "next/navigation";
+import { rerunMail } from "../../actions";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { MailButton } from "@/components/mail-dialog";
+import { mailView } from "@/components/mail-view";
+import { Submit } from "@/components/submit";
 import { runTitle, RunStatus } from "@/components/run-list";
-import { Badge, Card, fmtDate, PageHeader } from "@/components/ui";
+import { Badge, btn, Card, fmtDate, PageHeader } from "@/components/ui";
 import type { Assessment } from "@/lib/costing";
 import { eur, pct } from "@/lib/costing";
 import { db, type Offer } from "@/lib/store";
-import type { DetectedChange, RunStep, StepKey } from "@/lib/types";
+import type { DetectedChange, Notification, RunStep, StepKey } from "@/lib/types";
 
 const STEP_META: Record<StepKey, { n: number; title: string; what: string }> = {
   detect: { n: 1, title: "Detect", what: "classify the signal, extract part, material and price change" },
@@ -22,16 +25,17 @@ const PRICING_STEP_META: Record<StepKey, { n: number; title: string; what: strin
   map: { n: 2, title: "Map", what: "not used for new parts" },
   assess: { n: 3, title: "Assess", what: "not used for new parts" },
   decide: { n: 4, title: "Find suppliers", what: "research suppliers and write requests for quotation" },
-  follow_up: { n: 5, title: "Send requests", what: "e-mail the requests; quotes are matched when they come back" },
+  follow_up: { n: 5, title: "Send requests", what: "e-mail the requests with the RFQ as PDF; quotes are matched when they come back" },
 };
 
 export default async function RunPage({ params }: PageProps<"/runs/[id]">) {
   const { id } = await params;
   const run = await db.get("runs", id);
   if (!run) notFound();
-  const [inbox, products, recs, outbox, parts] = await Promise.all([
-    db.all("inbox"), db.all("products"), db.all("recommendations"), db.all("outbox"), db.all("parts"),
+  const [inbox, products, recs, outbox, parts, notifications] = await Promise.all([
+    db.all("inbox"), db.all("products"), db.all("recommendations"), db.all("outbox"), db.all("parts"), db.all("notifications"),
   ]);
+  const sentToTeam = notifications.filter((n) => n.runId === run.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const mails = new Map(inbox.map((m) => [m.id, m]));
   const partById = new Map(parts.map((p) => [p.id, p]));
   const mail = run.trigger.kind === "mail" ? mails.get(run.trigger.mailId) : null;
@@ -46,13 +50,20 @@ export default async function RunPage({ params }: PageProps<"/runs/[id]">) {
             <RunStatus run={run} />
             <Badge tone={run.mode === "claude" ? "green" : "warn"}>{run.mode === "claude" ? "Claude" : "Rule-based fallback"}</Badge>
             started {fmtDate(run.createdAt)}
-            {mail && (
-              <Link href={`/inbox?id=${mail.id}`} className="text-brand hover:underline">open mail</Link>
-            )}
+            {mail && <MailButton mail={mailView(mail)} label={mail.attachments?.length ? `open mail (${mail.attachments.length} attachment${mail.attachments.length === 1 ? "" : "s"})` : "open mail"} className="text-brand hover:underline" />}
           </span>
         }
       />
-      {run.error && <div className="mb-4 rounded-lg border border-bad/30 bg-bad-soft px-4 py-3 text-sm text-bad">{run.error}</div>}
+      {run.error && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-bad/30 bg-bad-soft px-4 py-3 text-sm text-bad">
+          <span>{run.error}</span>
+          {mail && (
+            <form action={rerunMail.bind(null, mail.id)}>
+              <Submit className={btn.ghost} pendingText="Starting…">Run agent again</Submit>
+            </form>
+          )}
+        </div>
+      )}
       <ol className="space-y-4">
         {run.steps.map((s) => (
           <li key={s.key}>
@@ -65,15 +76,47 @@ export default async function RunPage({ params }: PageProps<"/runs/[id]">) {
                 <DecideView
                   recs={recs.filter((r) => r.runId === run.id && (s.data as { recommendationIds?: string[] })?.recommendationIds?.includes(r.id))}
                   drafts={outbox.filter((o) => (s.data as { outboxIds?: string[] })?.outboxIds?.includes(o.id))}
-                  draftsTitle={run.trigger.kind === "pricing" ? "Requests for quotation (see the outbox)" : undefined}
+                  draftsTitle={run.trigger.kind === "pricing" ? "Requests for quotation" : undefined}
                 />
               )}
-              {s.status === "done" && s.key === "follow_up" && run.trigger.kind !== "pricing" && <FollowUpView data={s.data} partName={(id: string) => partById.get(id)?.name ?? id} />}
+              {s.status === "done" && s.key === "follow_up" && run.trigger.kind !== "pricing" && (
+                <FollowUpView data={s.data} partName={(id: string) => partById.get(id)?.name ?? id} isNewPart={(id: string) => Boolean(partById.get(id)?.newPart)} />
+              )}
             </StepCard>
           </li>
         ))}
       </ol>
+      {sentToTeam.length > 0 && (
+        <Card title="E-mails to the team" className="mt-6">
+          <ul className="divide-y divide-line">
+            {sentToTeam.map((n) => (
+              <TeamMail key={n.id} n={n} />
+            ))}
+          </ul>
+        </Card>
+      )}
     </>
+  );
+}
+
+function TeamMail({ n }: { n: Notification }) {
+  return (
+    <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm">
+      <div className="min-w-0">
+        <div className="font-medium">{n.subject}</div>
+        <div className="text-xs text-muted">
+          {n.status === "sent" ? `Sent to ${n.to.join(", ")}, ${fmtDate(n.createdAt)}` : `Not sent: ${n.note ?? "unknown reason"}`}
+          {n.status === "sent" && n.note ? ` (${n.note})` : ""}
+        </div>
+      </div>
+      <div className="flex items-center gap-3">
+        <Badge tone={n.status === "sent" ? "green" : "warn"}>{n.status === "sent" ? "e-mailed" : "not sent"}</Badge>
+        <MailButton
+          label="Show e-mail"
+          mail={{ fromName: "Valuemize Agent Studio", from: "agent mailbox", receivedAt: n.createdAt, subject: n.subject, body: n.text }}
+        />
+      </div>
+    </li>
   );
 }
 
@@ -213,10 +256,10 @@ function AssessView({ data }: { data: unknown }) {
 function DecideView({
   recs,
   drafts,
-  draftsTitle = "Enquiry drafts in the outbox (awaiting approval)",
+  draftsTitle = "Supplier enquiries drafted (sent when you accept the recommendation)",
 }: {
   recs: { id: string; title: string; reasoning: string; costImpactPerYear: number; type: string }[];
-  drafts: { id: string; toName: string; subject: string }[];
+  drafts: { id: string; toName: string; subject: string; status: string }[];
   draftsTitle?: string;
 }) {
   return (
@@ -240,7 +283,9 @@ function DecideView({
           <ul className="list-inside list-disc text-muted">
             {drafts.map((d) => (
               <li key={d.id}>
-                <Link href={`/outbox#${d.id}`} className="text-brand hover:underline">{d.toName}</Link>: {d.subject}
+                <span className="font-medium text-ink">{d.toName}</span>: {d.subject}
+                {d.status === "sent" && <span className="text-brand"> · sent</span>}
+                {d.status === "discarded" && <span> · not sent</span>}
               </li>
             ))}
           </ul>
@@ -250,15 +295,16 @@ function DecideView({
   );
 }
 
-function FollowUpView({ data, partName }: { data: unknown; partName: (id: string) => string }) {
+function FollowUpView({ data, partName, isNewPart }: { data: unknown; partName: (id: string) => string; isNewPart: (id: string) => boolean }) {
   const d = data as { partId: string; currentPrice: number; annualVolume: number; offers: Offer[] } | undefined;
   if (!d?.offers?.length) return null;
   const rows = [...d.offers].sort((a, b) => a.unitPrice - b.unitPrice);
+  const ref = isNewPart(d.partId) ? "target" : "current";
   return (
     <Table
-      head={[`Offers for ${partName(d.partId)}`, "Unit price", "vs current", "Lead time", "Saving / yr"]}
+      head={[`Offers for ${partName(d.partId)}`, "Unit price", `vs ${ref}`, "Lead time", `${ref === "target" ? "Below target" : "Saving"} / yr`]}
       rows={[
-        [<span key="c" className="text-muted">Current price</span>, eur(d.currentPrice, 2), "–", "–", "–"],
+        [<span key="c" className="text-muted">{ref === "target" ? "Target price" : "Current price"}</span>, eur(d.currentPrice, 2), "–", "–", "–"],
         ...rows.map((o) => [
           <span key="s" className="font-medium">{o.supplierName}</span>,
           eur(o.unitPrice, 2),

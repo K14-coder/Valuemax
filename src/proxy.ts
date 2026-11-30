@@ -3,7 +3,7 @@ import { authEnabled, readSession, SESSION_COOKIE } from "@/lib/auth";
 
 // Two optional gates, both off unless configured in the Vercel project:
 // - Team sign-in: on when AUTH_ALLOWED_EMAILS lists the team (e-mail login links from the
-//   Valuemax mailbox, or Microsoft sign-in).
+//   agent mailbox, or Microsoft sign-in).
 // - APP_PASSWORD: a shared password (HTTP Basic auth, any username).
 // Always reachable: the sign-in pages, the scheduled mail sync and the Detect eval (GitHub
 // Actions / Vercel Cron; both check CRON_SECRET) and the MCP endpoint (excluded below; protect it
@@ -23,7 +23,7 @@ export async function proxy(req: NextRequest) {
     if (given !== password)
       return new NextResponse("Authentication required", {
         status: 401,
-        headers: { "WWW-Authenticate": 'Basic realm="Valuemax"' },
+        headers: { "WWW-Authenticate": 'Basic realm="Valuemize Agent Studio"' },
       });
   }
 

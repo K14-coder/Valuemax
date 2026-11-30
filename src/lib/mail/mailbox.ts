@@ -2,17 +2,19 @@ import "server-only";
 import { appSecret, microsoftConfigured } from "../auth";
 import { decrypt, encrypt, sha256, b64url } from "../crypto";
 import { db, kv, nowIso } from "../store";
-import type { InboxMail, OutboxMail } from "../types";
+import { annualPartVolume } from "../costing";
+import { rfqPdf } from "../pdf";
+import type { InboxMail, MailAttachment, OutboxMail } from "../types";
 import { imapConfig, imapConfigured, imapFetchRecent, smtpSend } from "./imap";
 import { getMe, listInbox, refreshTokens, sendMail, type TokenResponse } from "./microsoft";
 
-// The Valuemax mailbox: one per deployment, shared by the team. Two ways to reach it:
+// The agent mailbox: one per deployment, shared by the team. Two ways to reach it:
 // - "imap": any provider with IMAP/SMTP and an app password (Gmail, Infomaniak, GMX, ...),
 //   configured with MAILBOX_ADDRESS + MAIL_PASSWORD in Vercel. Used whenever MAIL_PASSWORD is set.
 // - "outlook": an Outlook.com mailbox via Microsoft OAuth + Graph (needs a Microsoft app).
 //
 // Safety rules enforced here:
-// - Valuemax only sends from MAILBOX_ADDRESS and only imports mail addressed to it,
+// - the app only sends from MAILBOX_ADDRESS and only imports mail addressed to it,
 // - test mode is the default: every enquiry goes to our own mailbox, not to the supplier,
 //   until MAIL_LIVE_SEND=true is set in the Vercel project,
 // - reserved demo addresses (*.example) are never sent to.
@@ -53,12 +55,12 @@ export type MailboxStatus =
 
 export const liveSend = () => process.env.MAIL_LIVE_SEND === "true";
 
-/** The only mailbox Valuemax may connect to. Any other account is refused at connect time. */
+/** The only mailbox the app may connect to. Any other account is refused at connect time. */
 export const MAILBOX_ADDRESS = (process.env.MAILBOX_ADDRESS || "valuemax2026@outlook.com").trim().toLowerCase();
 
 export class WrongMailboxError extends Error {
   constructor(email: string) {
-    super(`${email} is not the Valuemax mailbox. On Microsoft's page, choose ${MAILBOX_ADDRESS}.`);
+    super(`${email} is not the agent mailbox. On Microsoft's page, choose ${MAILBOX_ADDRESS}.`);
     this.name = "WrongMailboxError";
   }
 }
@@ -77,7 +79,7 @@ export async function mailboxStatus(): Promise<MailboxStatus> {
       available: true,
       provider: "imap",
       email: address,
-      name: "Valuemax",
+      name: "Valuemize Agent Studio",
       connectedAt: null,
       connectedBy: "the Vercel settings (MAIL_PASSWORD)",
       ...sync,
@@ -164,6 +166,7 @@ type Incoming = {
   conversationId: string | null; // Outlook conversation
   references: string[]; // In-Reply-To / References (IMAP)
   source: "imap" | "outlook";
+  attachments: MailAttachment[];
 };
 
 async function fetchIncoming(): Promise<{ messages: Incoming[]; done: (result: string) => Promise<void> }> {
@@ -175,7 +178,7 @@ async function fetchIncoming(): Promise<{ messages: Incoming[]; done: (result: s
       messages.push({
         id: `im-${b64url(await sha256(m.key)).slice(0, 20)}`,
         receivedAt: m.receivedAt, from: m.from, fromName: m.fromName, subject: m.subject, body: m.body,
-        messageId: m.messageId, conversationId: null, references: m.references, source: "imap",
+        messageId: m.messageId, conversationId: null, references: m.references, source: "imap", attachments: m.attachments ?? [],
       });
     return { messages, done: (r) => kv.set(IMAP_SYNC_KEY, { lastSyncAt: nowIso(), lastSyncResult: r } satisfies SyncInfo) };
   }
@@ -195,12 +198,13 @@ async function fetchIncoming(): Promise<{ messages: Incoming[]; done: (result: s
       conversationId: msg.conversationId,
       references: [],
       source: "outlook",
+      attachments: [], // Graph attachments are not fetched
     });
   }
   return { messages, done: (r) => kv.set(KEY, { ...s, lastSyncAt: nowIso(), lastSyncResult: r }) };
 }
 
-/** Import new mail addressed to the Valuemax mailbox. Already-imported messages are skipped. */
+/** Import new mail addressed to the agent mailbox. Already-imported messages are skipped. */
 export async function syncInbox(): Promise<{ imported: number; skipped: number }> {
   const [{ messages, done }, inbox, outbox] = await Promise.all([fetchIncoming(), db.all("inbox"), db.all("outbox")]);
   const have = new Set(inbox.map((m) => m.id));
@@ -232,6 +236,7 @@ export async function syncInbox(): Promise<{ imported: number; skipped: number }
       source: msg.source,
       conversationId: msg.conversationId,
       relatedEnquiryId: enquiry?.id ?? null,
+      ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
     });
     if (enquiry && !enquiry.replyMailId && !replies.has(enquiry.id)) replies.set(enquiry.id, { ...enquiry, replyMailId: msg.id, updatedAt: nowIso() });
   }
@@ -253,7 +258,14 @@ export async function deliver(m: OutboxMail): Promise<NonNullable<OutboxMail["de
   if (c) {
     const to = live ? m.to : c.address;
     const { subject, body } = testWrap(m, live, c.address);
-    const messageId = await smtpSend(c, { to, toName: live ? m.toName : "Valuemax", subject, text: body });
+    const pdf = await enquiryPdf(m);
+    const messageId = await smtpSend(c, {
+      to,
+      toName: live ? m.toName : "Valuemize Agent Studio",
+      subject,
+      text: body,
+      attachments: pdf ? [{ filename: pdf.filename, content: pdf.content }] : undefined,
+    });
     return { mode: live ? "live" : "test", deliveredTo: to, conversationId: messageId, internetMessageId: messageId };
   }
 
@@ -264,27 +276,62 @@ export async function deliver(m: OutboxMail): Promise<NonNullable<OutboxMail["de
   return { mode: live ? "live" : "test", deliveredTo: to, ...r };
 }
 
+/** The RFQ document for an enquiry about a part (attached to the mail). */
+export async function enquiryPdf(m: OutboxMail): Promise<{ filename: string; content: Uint8Array } | null> {
+  if (!m.partId) return null;
+  const [parts, materials, variants] = await Promise.all([db.all("parts"), db.all("materials"), db.all("variants")]);
+  const part = parts.find((p) => p.id === m.partId);
+  if (!part) return null;
+  const world = { parts: new Map(parts.map((p) => [p.id, p])), materials: new Map(materials.map((x) => [x.id, x])), variants };
+  const rfqNumber = `RFQ-${part.partNumber}-${m.id.slice(-5).toUpperCase()}`;
+  const content = await rfqPdf({
+    rfqNumber,
+    supplierName: m.toName,
+    partNumber: part.partNumber,
+    partName: part.name,
+    commodity: part.commodity,
+    annualVolume: annualPartVolume(world).get(part.id) ?? 0,
+    usedIn: variants.filter((v) => v.bom.some((l) => l.partId === part.id)).map((v) => v.name),
+    targetPrice: part.status === "new" ? part.price : null,
+  });
+  return { filename: `${rfqNumber}.pdf`, content };
+}
+
 /** Real mail can be injected for testing only over IMAP/SMTP, and only in test mode. */
 export async function canSendTestMail() {
   return !liveSend() && imapConfigured() && (await mailboxStatus()).connected;
 }
 
 /**
- * Test helper: send a real e-mail into the Valuemax mailbox, e.g. a supplier reply threaded on an
+ * Test helper: send a real e-mail into the agent mailbox, e.g. a supplier reply threaded on an
  * enquiry we sent, or a price notice. It always goes from and to MAILBOX_ADDRESS (the display name
  * can name the pretend sender), and only while test mode is on. It arrives with the next sync.
  */
-export async function sendTestMail(m: { fromName: string; subject: string; body: string; inReplyTo?: string }) {
+export async function sendTestMail(m: {
+  fromName: string;
+  subject: string;
+  body: string;
+  inReplyTo?: string;
+  attachments?: { filename: string; content: Uint8Array }[];
+}) {
   if (liveSend()) throw new Error("Test mails are only available while test mode is on.");
   const c = imapConfig();
   if (!c) throw new Error("Test mails need the IMAP/SMTP mailbox.");
-  return smtpSend(c, { to: c.address, toName: "Valuemax", fromName: m.fromName, subject: m.subject, text: m.body, inReplyTo: m.inReplyTo });
+  return smtpSend(c, {
+    to: c.address,
+    toName: "Valuemize Agent Studio",
+    fromName: m.fromName,
+    subject: m.subject,
+    text: m.body,
+    inReplyTo: m.inReplyTo,
+    attachments: m.attachments,
+  });
 }
 
 function testWrap(m: OutboxMail, live: boolean, own: string) {
   if (live) return { subject: m.subject, body: m.body };
   return {
     subject: `[TEST for ${m.to}] ${m.subject}`,
-    body: `TEST MODE: Valuemax sent this to its own mailbox (${own}) instead of ${m.toName} <${m.to}>. Reply to this mail to test the follow-up step.\n\n---\n\n${m.body}`,
+    body: `TEST MODE: Valuemize Agent Studio sent this to its own mailbox (${own}) instead of ${m.toName} <${m.to}>. Reply to this mail to test the follow-up step.\n\n---\n\n${m.body}`,
   };
 }

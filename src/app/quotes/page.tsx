@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { dismissQuoteAction, setAutoSyncQuotesAction, syncAllQuotesAction, syncQuoteAction } from "../actions";
+import { MailButton } from "@/components/mail-dialog";
+import { mailView } from "@/components/mail-view";
 import { Submit } from "@/components/submit";
 import { Badge, btn, Card, Empty, fmtDate, PageHeader } from "@/components/ui";
 import { eur, pct } from "@/lib/costing";
@@ -14,8 +16,10 @@ const statusBadge: Record<NonNullable<Offer["status"]>, { tone: "green" | "warn"
 };
 
 export default async function QuotesPage() {
-  const [offers, parts, auto] = await Promise.all([db.all("offers"), db.all("parts"), autoSyncQuotes()]);
+  const [offers, parts, auto, inbox, outbox] = await Promise.all([db.all("offers"), db.all("parts"), autoSyncQuotes(), db.all("inbox"), db.all("outbox")]);
   const partById = new Map(parts.map((p) => [p.id, p]));
+  const mailById = new Map(inbox.map((m) => [m.id, m]));
+  const rfqById = new Map(outbox.map((o) => [o.id, o]));
   const order = { pending: 0, synced: 1, superseded: 2, dismissed: 3 } as const;
   const quotes = offers.sort((a, b) => order[quoteStatus(a)] - order[quoteStatus(b)] || b.createdAt.localeCompare(a.createdAt));
   const pending = quotes.filter((q) => quoteStatus(q) === "pending");
@@ -27,7 +31,7 @@ export default async function QuotesPage() {
     <>
       <PageHeader
         title="New supplier quotes"
-        subtitle="Quotes the agent found in the mailbox, matched to their part. Syncing writes the price into valuemize through the MCP tool update_part_variant_price (price type “quote”); for a new part the quoting supplier becomes its supplier."
+        subtitle="Quotes the agent found in supplier replies, in the mail text or in an attached PDF, matched to their part. Syncing writes the price into valuemize through the MCP tool update_part_variant_price (price type “quote”); for a new part the quoting supplier becomes its supplier."
         actions={
           pending.length > 0 && (
             <form action={syncAllQuotesAction}>
@@ -88,6 +92,9 @@ export default async function QuotesPage() {
                   const st = quoteStatus(q);
                   const ref = part?.price ?? 0;
                   const isLowest = lowest.get(q.partId) === q.unitPrice;
+                  const mail = mailById.get(q.mailId);
+                  const rfq = q.enquiryId ? rfqById.get(q.enquiryId) : undefined;
+                  const pdf = mail?.attachments?.find((a) => a.text);
                   return (
                     <tr key={q.id} className={`align-top ${st === "dismissed" || st === "superseded" ? "opacity-60" : ""}`}>
                       <td className="px-5 py-3">
@@ -110,11 +117,23 @@ export default async function QuotesPage() {
                       <td className="px-3 py-3 text-right">{q.leadTimeWeeks ? `${q.leadTimeWeeks} wk` : "–"}</td>
                       <td className="px-3 py-3 text-muted">
                         {fmtDate(q.createdAt)}
-                        <div>
-                          <Link href={`/inbox?id=${q.mailId}`} className="text-xs text-brand hover:underline">
-                            mail
-                          </Link>
-                        </div>
+                        {mail && (
+                          <div className="flex items-center gap-1.5">
+                            <MailButton
+                              mail={mailView(mail)}
+                              label="Details"
+                              extra={
+                                <div className="grid grid-cols-2 gap-x-6 gap-y-1 rounded-lg bg-bg px-4 py-3 text-sm sm:grid-cols-4">
+                                  <div><div className="text-xs text-muted">Part</div>{part?.partNumber ?? q.partId}</div>
+                                  <div><div className="text-xs text-muted">Unit price</div><span className="font-semibold">{eur(q.unitPrice, 2)}</span></div>
+                                  <div><div className="text-xs text-muted">Lead time</div>{q.leadTimeWeeks ? `${q.leadTimeWeeks} weeks` : "–"}</div>
+                                  <div><div className="text-xs text-muted">Answers</div>{rfq ? `RFQ of ${fmtDate(rfq.sentAt ?? rfq.createdAt)}` : "–"}</div>
+                                </div>
+                              }
+                            />
+                            {pdf && <Badge>PDF</Badge>}
+                          </div>
+                        )}
                       </td>
                       <td className="px-3 py-3">
                         <Badge tone={statusBadge[st].tone}>{statusBadge[st].label}</Badge>
