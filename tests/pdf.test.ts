@@ -60,3 +60,13 @@ test("enquiries wait on their recommendation until it is accepted; the team mail
   assert.match(mails[0].text, /Accepting sends a request for quotation to/);
   assert.match(done.steps.find((s) => s.key === "decide")!.summary, /AGENT_NOTIFY_EMAILS/);
 });
+
+test("a simulated supplier reply can replay a known price", async () => {
+  const { simulatedQuote, pdfText } = await import("../src/lib/pdf");
+  const part = { partNumber: "HP07-5103", name: "3-way diverter valve DN25", price: 215, commodity: "valves" };
+  const q = await simulatedQuote("enq-1", part, "Valve Supplier GmbH", 40000, 225.44);
+  assert.equal(q.unitPrice, 225.44);
+  assert.match((await pdfText(q.pdf)) ?? "", /EUR 225\.44 per piece/);
+  const made = await simulatedQuote("enq-1", part, "Valve Supplier GmbH", 40000);
+  assert.ok(made.unitPrice >= 215 * 0.86 && made.unitPrice < 215, "without a price it stays below the target");
+});

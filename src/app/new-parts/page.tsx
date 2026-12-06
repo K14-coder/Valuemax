@@ -164,10 +164,19 @@ export default async function NewPartsPage({ searchParams }: PageProps<"/new-par
                               </Link>
                             )}
                             {canSimulate && !priced && sent.some((o) => !o.replyMailId && !o.testReplySentAt) && (
-                              <form action={simulateSupplierReply.bind(null, p.partId)} className="mt-2">
+                              <form action={simulateSupplierReply.bind(null, p.partId)} className="mt-2 flex items-center gap-2">
                                 <Submit className="text-xs text-muted underline hover:text-ink" pendingText="Replying…">
                                   Simulate a supplier reply (PDF)
                                 </Submit>
+                                <input
+                                  name="unitPrice"
+                                  type="number"
+                                  step="0.01"
+                                  min="0.01"
+                                  placeholder="€ optional"
+                                  aria-label="Quoted unit price in EUR (optional)"
+                                  className="w-24 rounded border border-line px-1.5 py-0.5 text-xs"
+                                />
                               </form>
                             )}
                           </td>

@@ -197,9 +197,9 @@ export async function setAutoSyncQuotesAction(on: boolean) {
  * Demo helper (test mode only): a supplier answers one of the requests for quotation for this
  * part with a quotation PDF. With the IMAP mailbox the reply is e-mailed into our own mailbox,
  * threaded on the request, and analysed after the next mailbox check; without a mailbox it is
- * analysed right away.
+ * analysed right away. An optional price in the form ("unitPrice") replays a known quote.
  */
-export async function simulateSupplierReply(partId: string) {
+export async function simulateSupplierReply(partId: string, form?: FormData) {
   const [outbox, part, w] = await Promise.all([db.all("outbox"), db.get("parts", partId), loadWorld()]);
   if (!part) return;
   const m = outbox
@@ -207,7 +207,8 @@ export async function simulateSupplierReply(partId: string) {
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
   if (!m) redirect(notice("/new-parts", `Every request for ${part.partNumber} already has a reply.`, "error"));
 
-  const { pdf, filename } = await simulatedQuote(m.id, part, m.toName, annualPartVolume(w).get(part.id) ?? 0);
+  const quoted = Number(String(form?.get("unitPrice") ?? "").replace(",", "."));
+  const { pdf, filename } = await simulatedQuote(m.id, part, m.toName, annualPartVolume(w).get(part.id) ?? 0, Number.isFinite(quoted) && quoted > 0 ? quoted : undefined);
   const body = `Dear Cost Management team,
 
 thank you for your request for quotation for ${part.partNumber}. Please find our quotation attached.
