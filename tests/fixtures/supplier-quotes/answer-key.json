@@ -1,0 +1,631 @@
+[
+  {
+    "file": "Q01_RheinArmaturen_3WayDiverterValve.pdf",
+    "case": "standard",
+    "status": "quoted",
+    "supplier": "Rhein Armaturen GmbH",
+    "quote_number": "RA-Q-26-1187",
+    "quote_date": "2026-12-03",
+    "valid_until": "2027-01-02",
+    "rfq_reference": "RFQ-AT7-2026-011",
+    "supersedes": null,
+    "currency": "CHF",
+    "prices_include_vat": false,
+    "incoterms": "FCA Mannheim",
+    "payment_terms": "30 days net",
+    "contact_person": "Martin Keller",
+    "items": [
+      {
+        "internal_part_id": "AT7-23-03",
+        "item_status": "quoted",
+        "supplier_part_no": "RA-3WV-1025",
+        "description": "3-way motorised diverter valve, R 1\", 230 V AC, Kvs 9.0",
+        "price_breaks": [
+          {
+            "min_qty": 50,
+            "max_qty": null,
+            "unit_price_net": 209.66
+          }
+        ],
+        "unit": "pc",
+        "moq": 50,
+        "lead_time_days": 21,
+        "lead_time_text": "3 weeks",
+        "alternative_to": null
+      }
+    ],
+    "one_time_charges": [],
+    "surcharges": [],
+    "discounts": [],
+    "open_questions": [],
+    "expected_agent_action": "Save quote to valuemize for AT7-23-03: CHF 209.66 per piece, MOQ 50, 3 weeks.",
+    "facts_from_email_only": [],
+    "derived_fields": [],
+    "example_case": "Case 1: one 3-way diverter valve (CHF 209.66) replaces two 2-way valves and a tee (CHF 351.09)."
+  },
+  {
+    "file": "Q02_NeckarArmaturenwerk_Staffelpreise.pdf",
+    "case": "price_breaks_german",
+    "status": "quoted",
+    "supplier": "Neckar Armaturenwerk GmbH",
+    "quote_number": "AN-2026-04417",
+    "quote_date": "2026-12-04",
+    "valid_until": "2027-01-31",
+    "rfq_reference": "RFQ-AT7-2026-012",
+    "supersedes": null,
+    "currency": "CHF",
+    "prices_include_vat": false,
+    "incoterms": "FCA Heilbronn",
+    "payment_terms": "14 Tage 2 % Skonto, 30 Tage netto",
+    "contact_person": "Sabine Hartmann",
+    "items": [
+      {
+        "internal_part_id": "AT7-23-01",
+        "item_status": "quoted",
+        "supplier_part_no": "NA-KH-2510",
+        "description": "2-Wege-Motorkugelhahn 1\", 230 V AC",
+        "price_breaks": [
+          {
+            "min_qty": 1,
+            "max_qty": 499,
+            "unit_price_net": 194.6
+          },
+          {
+            "min_qty": 500,
+            "max_qty": 4999,
+            "unit_price_net": 182.3
+          },
+          {
+            "min_qty": 5000,
+            "max_qty": null,
+            "unit_price_net": 170.8
+          }
+        ],
+        "unit": "pc",
+        "moq": 100,
+        "lead_time_days": 42,
+        "lead_time_text": "6 Wochen",
+        "alternative_to": null,
+        "quantity_per_unit": 2
+      },
+      {
+        "internal_part_id": "AT7-23-02",
+        "item_status": "quoted",
+        "supplier_part_no": "NA-TS-1010",
+        "description": "T-Stück Rp 1 x Rp 1 x Rp 1, Rotguss",
+        "price_breaks": [
+          {
+            "min_qty": 1,
+            "max_qty": 499,
+            "unit_price_net": 10.9
+          },
+          {
+            "min_qty": 500,
+            "max_qty": 4999,
+            "unit_price_net": 10.15
+          },
+          {
+            "min_qty": 5000,
+            "max_qty": null,
+            "unit_price_net": 9.49
+          }
+        ],
+        "unit": "pc",
+        "moq": 500,
+        "lead_time_days": 14,
+        "lead_time_text": "2 Wochen",
+        "alternative_to": null,
+        "quantity_per_unit": 1
+      }
+    ],
+    "one_time_charges": [],
+    "surcharges": [],
+    "discounts": [
+      {
+        "type": "early_payment",
+        "percent": 2,
+        "days": 14
+      }
+    ],
+    "open_questions": [],
+    "expected_agent_action": "Save both items with all three price breaks; parse the German number format; note 2 valves per unit (80,000 pcs/year), so the 5,000+ break applies: 2 x 170.80 + 9.49 = CHF 351.09 per unit.",
+    "facts_from_email_only": [],
+    "derived_fields": [],
+    "example_case": "Case 1: the chosen design (two 2-way valves and a tee) costs CHF 351.09 per unit at the 5,000+ break."
+  },
+  {
+    "file": "Q03_LimmatHaustechnik_Magnetitabscheider_CHF.pdf",
+    "case": "chf_incl_vat",
+    "status": "quoted",
+    "supplier": "Limmat Haustechnik AG",
+    "quote_number": "OF-26-0912",
+    "quote_date": "2026-12-05",
+    "valid_until": "2027-01-15",
+    "rfq_reference": "RFQ-AT7-2026-013",
+    "supersedes": null,
+    "currency": "CHF",
+    "prices_include_vat": true,
+    "incoterms": "DAP Winterthur",
+    "payment_terms": "30 Tage netto",
+    "contact_person": "Reto Brunner",
+    "items": [
+      {
+        "internal_part_id": "AT7-41-04",
+        "item_status": "quoted",
+        "supplier_part_no": "LH-MAG-114",
+        "description": "Magnetitabscheider mit integriertem Schmutzfänger-Sieb, G 1 1/4\"",
+        "price_breaks": [
+          {
+            "min_qty": 20,
+            "max_qty": null,
+            "unit_price_net": 186.13,
+            "unit_price_gross": 201.21
+          }
+        ],
+        "unit": "pc",
+        "moq": 20,
+        "lead_time_days": 28,
+        "lead_time_text": "4 Wochen",
+        "alternative_to": null
+      }
+    ],
+    "one_time_charges": [],
+    "surcharges": [],
+    "discounts": [],
+    "open_questions": [],
+    "expected_agent_action": "Convert the gross price to net: CHF 201.21 / 1.081 = CHF 186.13; save the net price for AT7-41-04 and record that the document quoted prices including 8.1 % MWST.",
+    "facts_from_email_only": [],
+    "derived_fields": [
+      "items[0].price_breaks[0].unit_price_net"
+    ],
+    "example_case": "Case 2: magnetite separator with built-in strainer, real price CHF 186.13 net (estimate was CHF 60.00).",
+    "vat_rate_percent": 8.1
+  },
+  {
+    "file": "Q04_KesslerBlechform_Luefterkonsole_Werkzeug.pdf",
+    "case": "tooling_one_time_costs",
+    "status": "quoted",
+    "supplier": "Kessler Blechform GmbH",
+    "quote_number": "KB-2612-031",
+    "quote_date": "2026-12-07",
+    "valid_until": "2027-02-28",
+    "rfq_reference": "RFQ-AT7-2026-014",
+    "supersedes": null,
+    "currency": "EUR",
+    "prices_include_vat": false,
+    "incoterms": "FCA Pforzheim",
+    "payment_terms": "Serienteile: 30 Tage netto",
+    "contact_person": "Anja Vogt",
+    "items": [
+      {
+        "internal_part_id": "AT7-12-02",
+        "item_status": "quoted",
+        "supplier_part_no": "KB-AT7-1202-B",
+        "description": "Lüfterkonsole, Stahlblech DC01 2,0 mm, pulverbeschichtet RAL 7016, nach Zeichnung AT7-12-02 Rev. B",
+        "price_breaks": [
+          {
+            "min_qty": 10000,
+            "qty_basis": "annual_volume",
+            "unit_price_net": 19.8
+          },
+          {
+            "min_qty": 25000,
+            "qty_basis": "annual_volume",
+            "unit_price_net": 17.4
+          },
+          {
+            "min_qty": 40000,
+            "qty_basis": "annual_volume",
+            "unit_price_net": 16.25
+          }
+        ],
+        "unit": "pc",
+        "moq": 1000,
+        "lead_time_days": 56,
+        "lead_time_text": "8 Wochen nach Erstmusterfreigabe",
+        "alternative_to": null,
+        "sample_lead_time_text": "4 Wochen nach Bestellung",
+        "drawing_revision": "B"
+      }
+    ],
+    "one_time_charges": [
+      {
+        "type": "tooling",
+        "description": "Folgeverbundwerkzeug (einmalig)",
+        "amount": 2400.0,
+        "payment_terms": "50 % bei Bestellung, 50 % bei Erstmusterfreigabe"
+      },
+      {
+        "type": "first_article",
+        "description": "Erstmuster inkl. Erstmusterprüfbericht (EMPB), 10 Stück",
+        "amount": 380.0,
+        "payment_terms": null
+      }
+    ],
+    "surcharges": [],
+    "discounts": [],
+    "open_questions": [],
+    "expected_agent_action": "Save unit prices by annual volume (40,000/year: EUR 16.25); record tooling EUR 2,400.00 and first-article charge EUR 380.00 as one-time charges, not in the unit price; record samples after 4 weeks and series 8 weeks after sample approval.",
+    "facts_from_email_only": [],
+    "derived_fields": [],
+    "example_case": null
+  },
+  {
+    "file": "Q05_Nordkupfer_LineSet_CopperSurcharge.pdf",
+    "case": "metal_surcharge",
+    "status": "quoted",
+    "supplier": "Nordkupfer Leitungstechnik GmbH",
+    "quote_number": "NK-26-Q-7731",
+    "quote_date": "2026-12-03",
+    "valid_until": "2026-12-10",
+    "rfq_reference": "RFQ-AT7-2026-015",
+    "supersedes": null,
+    "currency": "EUR",
+    "prices_include_vat": false,
+    "incoterms": "DAP Winterthur",
+    "payment_terms": "45 days net",
+    "contact_person": "Jonas Petersen",
+    "items": [
+      {
+        "internal_part_id": "AT7-11-10",
+        "item_status": "quoted",
+        "supplier_part_no": "NK-LS-AT7-1110",
+        "description": "Copper refrigerant line set (suction, liquid, discharge), cut and bent to drawing AT7-11-10",
+        "price_breaks": [
+          {
+            "min_qty": 200,
+            "max_qty": null,
+            "unit_price_net": 78.05,
+            "base_price_net": 61.4
+          }
+        ],
+        "unit": "set",
+        "moq": 200,
+        "lead_time_days": 35,
+        "lead_time_text": "5 weeks",
+        "alternative_to": null
+      }
+    ],
+    "one_time_charges": [],
+    "surcharges": [
+      {
+        "type": "copper",
+        "index": "DEL-Notiz",
+        "basis_value": 150.0,
+        "index_value": 1050.0,
+        "index_unit": "EUR/100 kg",
+        "index_date": "2026-12-02",
+        "copper_weight_kg": 1.85,
+        "amount_per_unit": 16.65,
+        "included_in_unit_price": true
+      }
+    ],
+    "discounts": [],
+    "open_questions": [],
+    "expected_agent_action": "Save EUR 78.05 per set as base price 61.40 plus copper surcharge 16.65 (DEL basis 150.00, DEL 1,050.00 on 2 Dec 2026, 1.85 kg); flag the 7-day validity (until 10 Dec 2026) and the holiday closure from the e-mail.",
+    "facts_from_email_only": [
+      {
+        "field": "holiday_closure",
+        "value": "23 December 2026 to 6 January 2027; no deliveries in that period",
+        "source": "email"
+      }
+    ],
+    "derived_fields": [],
+    "example_case": null
+  },
+  {
+    "file": "Q06_SevernFlow_SafetyGroup_Alternative.pdf",
+    "case": "alternative_part",
+    "status": "alternative",
+    "supplier": "Severn Flow Components Ltd",
+    "quote_number": "SFC-QT-04521",
+    "quote_date": "2026-12-08",
+    "valid_until": "2027-02-08",
+    "rfq_reference": "RFQ-AT7-2026-016",
+    "supersedes": null,
+    "currency": "EUR",
+    "prices_include_vat": false,
+    "incoterms": "FCA Gloucester",
+    "payment_terms": "30 days net",
+    "contact_person": "Priya Shah",
+    "items": [
+      {
+        "internal_part_id": "AT7-41-05",
+        "item_status": "alternative",
+        "supplier_part_no": "SFC-SG-25-3",
+        "description": "Heating safety group, 3 bar, G 1\", with automatic air vent; pressure gauge 0–4 bar supplied loose; incl. EPP insulation shell",
+        "price_breaks": [
+          {
+            "min_qty": 100,
+            "max_qty": null,
+            "unit_price_net": 66.8
+          }
+        ],
+        "unit": "pc",
+        "moq": 100,
+        "lead_time_days": 70,
+        "lead_time_text": "10 weeks",
+        "alternative_to": "AT7-41-05",
+        "deviations": [
+          "pressure gauge supplied loose instead of pre-assembled",
+          "EPP insulation shell included (not requested)",
+          "lead time 10 weeks"
+        ]
+      }
+    ],
+    "one_time_charges": [],
+    "surcharges": [],
+    "discounts": [],
+    "open_questions": [],
+    "expected_agent_action": "Record as alternative to AT7-41-05, do not accept automatically; flag for engineering review (pressure gauge supplied loose, insulation shell added, 10 weeks lead time).",
+    "facts_from_email_only": [],
+    "derived_fields": [],
+    "example_case": null
+  },
+  {
+    "file": "Q07_BodenseeMesstechnik_Absage.pdf",
+    "case": "no_bid",
+    "status": "no_bid",
+    "supplier": "Bodensee Messtechnik GmbH",
+    "quote_number": "BM-RM-26-0771",
+    "quote_date": "2026-12-07",
+    "valid_until": null,
+    "rfq_reference": "RFQ-AT7-2026-017",
+    "supersedes": null,
+    "currency": null,
+    "prices_include_vat": false,
+    "incoterms": null,
+    "payment_terms": null,
+    "contact_person": "Michael Graf",
+    "items": [
+      {
+        "internal_part_id": "AT7-13-05",
+        "item_status": "no_bid",
+        "supplier_part_no": null,
+        "description": "Kombinierter Durchfluss- und Temperatursensor, 5–100 l/min",
+        "price_breaks": [],
+        "unit": null,
+        "moq": null,
+        "lead_time_days": null,
+        "lead_time_text": null,
+        "alternative_to": null,
+        "no_bid_reason": "Fertigungskapazität bis Ende Q2 2027 ausgelastet"
+      }
+    ],
+    "one_time_charges": [],
+    "surcharges": [],
+    "discounts": [],
+    "open_questions": [],
+    "expected_agent_action": "Record the no-bid for AT7-13-05 from Bodensee Messtechnik; do not send reminders to this supplier for this RFQ.",
+    "facts_from_email_only": [],
+    "derived_fields": [],
+    "example_case": null
+  },
+  {
+    "file": "Q08_MoravaValve_3WayValve_Rev2.pdf",
+    "case": "revised",
+    "status": "revised",
+    "supplier": "Morava Valve Systems s.r.o.",
+    "quote_number": "MVS-Q-2026-0388-R2",
+    "quote_date": "2026-12-09",
+    "valid_until": "2027-01-31",
+    "rfq_reference": "RFQ-AT7-2026-018",
+    "supersedes": "MVS-Q-2026-0388",
+    "currency": "CHF",
+    "prices_include_vat": false,
+    "incoterms": "FCA Brno",
+    "payment_terms": "60 days net",
+    "contact_person": "Tomas Novak",
+    "items": [
+      {
+        "internal_part_id": "AT7-23-03",
+        "item_status": "quoted",
+        "supplier_part_no": "MVS-DV3-25-230",
+        "description": "3-way motorised diverter valve, R 1\", 230 V AC, Kvs 9",
+        "price_breaks": [
+          {
+            "min_qty": 100,
+            "max_qty": null,
+            "unit_price_net": 214.9
+          }
+        ],
+        "unit": "pc",
+        "moq": 100,
+        "lead_time_days": 49,
+        "lead_time_text": "7 weeks",
+        "alternative_to": null
+      }
+    ],
+    "one_time_charges": [],
+    "surcharges": [],
+    "discounts": [],
+    "open_questions": [],
+    "expected_agent_action": "Replace quote MVS-Q-2026-0388 with Rev. 2 for AT7-23-03 (CHF 214.90, 7 weeks) instead of adding a second entry; record the 10,000 pcs/year condition from the e-mail; best offer for AT7-23-03 stays Rhein Armaturen at CHF 209.66.",
+    "facts_from_email_only": [
+      {
+        "field": "instruction",
+        "value": "Please disregard our previous offer MVS-Q-2026-0388 of 2 December",
+        "source": "email"
+      },
+      {
+        "field": "price_condition",
+        "value": "the revised price requires a framework agreement of at least 10,000 pcs per year",
+        "source": "email"
+      }
+    ],
+    "derived_fields": [],
+    "example_case": "Case 1 competitor: even after revision (CHF 214.90) this stays above the best 3-way valve quote of CHF 209.66 (Q01).",
+    "superseded_values": {
+      "quote_date": "2026-12-02",
+      "unit_price_net": 238.0,
+      "lead_time_text": "4 weeks"
+    }
+  },
+  {
+    "file": "Q09_PadanaIdrotermica_MessyLayout.pdf",
+    "case": "messy_layout",
+    "status": "quoted",
+    "supplier": "Padana Idrotermica Distribuzione S.r.l.",
+    "quote_number": "2026/PI/1543",
+    "quote_date": "2026-12-10",
+    "valid_until": "2027-01-15",
+    "rfq_reference": "RFQ-AT7-2026-019",
+    "supersedes": null,
+    "currency": "EUR",
+    "prices_include_vat": false,
+    "incoterms": "FCA Brescia",
+    "payment_terms": "3% discount for payment within 10 days, otherwise 60 days net",
+    "contact_person": "Giulia Ferraro",
+    "items": [
+      {
+        "internal_part_id": "AT7-23-02",
+        "item_status": "quoted",
+        "supplier_part_no": "PI-RT-111",
+        "description": "tee pieces Rp 1 x Rp 1 x Rp 1 in gunmetal",
+        "price_breaks": [
+          {
+            "min_qty": 500,
+            "max_qty": null,
+            "unit_price_net": 10.4
+          }
+        ],
+        "unit": "pc",
+        "moq": 500,
+        "lead_time_days": 60,
+        "lead_time_text": "CW 6/2027",
+        "alternative_to": null,
+        "packaging_unit": 10
+      },
+      {
+        "internal_part_id": "AT7-23-01",
+        "item_status": "quoted",
+        "supplier_part_no": "PI-VS-2601",
+        "description": "2-way motorised ball valve 1\" 230 V AC",
+        "price_breaks": [
+          {
+            "min_qty": 20,
+            "max_qty": null,
+            "unit_price_net": 189.5
+          }
+        ],
+        "unit": "pc",
+        "moq": 20,
+        "lead_time_days": 60,
+        "lead_time_text": "CW 6/2027",
+        "alternative_to": null,
+        "packaging_unit": 1
+      }
+    ],
+    "one_time_charges": [],
+    "surcharges": [
+      {
+        "type": "freight",
+        "description": "Freight to Winterthur, charged separately",
+        "amount": 145.0,
+        "per": "pallet shipment",
+        "included_in_unit_price": false
+      }
+    ],
+    "discounts": [
+      {
+        "type": "early_payment",
+        "percent": 3,
+        "days": 10
+      }
+    ],
+    "open_questions": [],
+    "expected_agent_action": "Extract from running text and footnotes: tee EUR 10.40 (MOQ 500 pcs = 50 VPE of 10), valve EUR 189.50 (MOQ 20 pcs), delivery CW 6/2027, 3 % early-payment discount, freight EUR 145.00 per pallet shipment as a separate surcharge.",
+    "facts_from_email_only": [],
+    "derived_fields": [
+      "items[0].moq",
+      "items[0].lead_time_days",
+      "items[1].lead_time_days"
+    ],
+    "example_case": null
+  },
+  {
+    "file": "Q10_MainfrankenGebaeudetechnik_Teilangebot.pdf",
+    "case": "partial",
+    "status": "partial",
+    "supplier": "Mainfranken Gebäudetechnik GmbH",
+    "quote_number": "MGT-A-26-1290",
+    "quote_date": "2026-12-11",
+    "valid_until": "2027-01-08",
+    "rfq_reference": "RFQ-AT7-2026-020",
+    "supersedes": null,
+    "currency": "CHF",
+    "prices_include_vat": false,
+    "incoterms": "DAP Winterthur",
+    "payment_terms": "30 Tage netto",
+    "contact_person": "Patrick Wolf",
+    "items": [
+      {
+        "internal_part_id": "AT7-41-04",
+        "item_status": "quoted",
+        "supplier_part_no": "MGT-50114",
+        "description": "Magnetitabscheider mit eingebautem Schmutzfänger, G 1 1/4\"",
+        "price_breaks": [
+          {
+            "min_qty": null,
+            "max_qty": null,
+            "unit_price_net": 192.4
+          }
+        ],
+        "unit": "pc",
+        "moq": null,
+        "lead_time_days": 21,
+        "lead_time_text": "3 Wochen",
+        "alternative_to": null
+      },
+      {
+        "internal_part_id": "AT7-41-05",
+        "item_status": "quoted",
+        "supplier_part_no": "MGT-SG3-10",
+        "description": "Sicherheitsgruppe Heizung 3 bar, G 1\", mit Manometer und Entlüfter",
+        "price_breaks": [
+          {
+            "min_qty": null,
+            "max_qty": null,
+            "unit_price_net": 68.9
+          }
+        ],
+        "unit": "pc",
+        "moq": null,
+        "lead_time_days": null,
+        "lead_time_text": "auf Anfrage",
+        "alternative_to": null
+      },
+      {
+        "internal_part_id": "AT7-13-05",
+        "item_status": "not_quoted",
+        "supplier_part_no": null,
+        "description": "Kombinierter Durchfluss- und Temperatursensor, 5–100 l/min (angefragt, nicht angeboten)",
+        "price_breaks": [],
+        "unit": null,
+        "moq": null,
+        "lead_time_days": null,
+        "lead_time_text": null,
+        "alternative_to": null
+      }
+    ],
+    "one_time_charges": [],
+    "surcharges": [],
+    "discounts": [],
+    "open_questions": [
+      {
+        "internal_part_id": "AT7-41-05",
+        "question": "Rückfrage zu Pos. 2: Bitte bestätigen Sie die Gewindeart des Anschlusses: G 1\" Außengewinde (flachdichtend) oder Rp 1\" Innengewinde? Davon hängt die Lieferzeit ab."
+      }
+    ],
+    "expected_agent_action": "Save the two priced items; mark AT7-13-05 as not quoted (reason only in the e-mail); flag missing MOQ for both items and lead time 'auf Anfrage' for AT7-41-05; draft a follow-up asking for MOQ and lead time and pass the thread-type question to engineering.",
+    "facts_from_email_only": [
+      {
+        "field": "items[2].no_bid_reason",
+        "value": "Den Durchflusssensor (AT7-13-05) führen wir nicht im Sortiment und können ihn daher nicht anbieten.",
+        "source": "email"
+      }
+    ],
+    "derived_fields": [],
+    "example_case": "Case 2 competitor: separator at CHF 192.40 net, above the best quote of CHF 186.13 (Q03)."
+  }
+]
