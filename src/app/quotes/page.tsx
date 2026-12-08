@@ -6,8 +6,9 @@ import { mailView } from "@/components/mail-view";
 import { Submit } from "@/components/submit";
 import { Badge, btn, Card, Empty, fmtDate, PageHeader } from "@/components/ui";
 import { eur, pct } from "@/lib/costing";
-import { autoSyncQuotes, quoteStatus } from "@/lib/quotes";
+import { autoSyncQuotes, quotesInScope, quoteStatus } from "@/lib/quotes";
 import { db, type Offer } from "@/lib/store";
+import { valuemizeConnected } from "@/lib/valuemize-mcp";
 
 const statusBadge: Record<NonNullable<Offer["status"]>, { tone: "green" | "warn" | "neutral" | "dark"; label: string }> = {
   pending: { tone: "warn", label: "Pending" },
@@ -18,7 +19,8 @@ const statusBadge: Record<NonNullable<Offer["status"]>, { tone: "green" | "warn"
 
 export default async function QuotesPage({ searchParams }: PageProps<"/quotes">) {
   const sp = await searchParams;
-  const [offers, parts, auto, inbox, outbox] = await Promise.all([db.all("offers"), db.all("parts"), autoSyncQuotes(), db.all("inbox"), db.all("outbox")]);
+  const [allOffers, parts, auto, inbox, outbox, connected] = await Promise.all([db.all("offers"), db.all("parts"), autoSyncQuotes(), db.all("inbox"), db.all("outbox"), valuemizeConnected()]);
+  const offers = await quotesInScope(allOffers);
   const partById = new Map(parts.map((p) => [p.id, p]));
   const mailById = new Map(inbox.map((m) => [m.id, m]));
   const rfqById = new Map(outbox.map((o) => [o.id, o]));
@@ -34,7 +36,11 @@ export default async function QuotesPage({ searchParams }: PageProps<"/quotes">)
       <Notice notice={typeof sp.notice === "string" ? sp.notice : undefined} error={typeof sp.error === "string" ? sp.error : undefined} />
       <PageHeader
         title="New supplier quotes"
-        subtitle="Quotes the agent found in supplier replies, in the mail text or in an attached PDF, matched to their part. Syncing writes the price into valuemize through the MCP tool update_part_variant_price (price type “quote”); for a new part the quoting supplier becomes its supplier."
+        subtitle={
+          connected
+            ? "Quotes the agent found in supplier replies, in the mail text or in an attached PDF, matched to their part. Syncing writes the price into valuemize as a BUY quote cost on the part (MCP tools set-node-cost and calculate-project); the quoting supplier becomes its supplier."
+            : "Quotes the agent found in supplier replies, in the mail text or in an attached PDF, matched to their part. Syncing writes the price into valuemize through the MCP tool update_part_variant_price (price type “quote”); for a new part the quoting supplier becomes its supplier."
+        }
         actions={
           pending.length > 0 && (
             <form action={syncAllQuotesAction}>

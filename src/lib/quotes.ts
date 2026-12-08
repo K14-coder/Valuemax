@@ -1,11 +1,14 @@
 import "server-only";
 import { db, kv, nowIso, type Offer } from "./store";
+import { inScope } from "./scope";
 import { updatePartVariantPrice } from "./valuemize";
+import { valuemizeConnected } from "./valuemize-mcp";
 import { writeQuoteToValuemize } from "./valuemize-sync";
 
 // Supplier quotes ("New Supplier Quotes"). Quotes are recorded by the agent's follow-up step
-// when a supplier offer arrives in the mailbox. Syncing a quote writes its price into valuemize
-// through update_part_variant_price (price type "quote").
+// when a supplier offer arrives in the mailbox. Syncing a quote writes its price into valuemize:
+// for a part from the real valuemize as a BUY quote cost (set-node-cost, then calculate-project),
+// for a demo part through the demo's update_part_variant_price (price type "quote").
 //
 // "Automatically Sync Quotes to Valuemize" on: an incoming quote is synced right away if it is
 // the lowest quote for that part so far, so a later, higher quote never overwrites a better one.
@@ -48,9 +51,19 @@ export async function syncQuote(offerId: string, how: "manual" | "auto" = "manua
  * "Sync All Quotes": per part, sync the lowest pending quote, unless a quote already synced for
  * that part is as low or lower. The other pending quotes for the part are marked "not chosen".
  */
+/** Quotes of the parts on screen: the valuemize projects in scope when connected, else the demo parts. */
+export async function quotesInScope(offers: Offer[]) {
+  const [parts, connected] = await Promise.all([db.all("parts"), valuemizeConnected()]);
+  const partById = new Map(parts.map((p) => [p.id, p]));
+  return offers.filter((o) => {
+    const p = partById.get(o.partId);
+    return p ? inScope(p, connected) : !connected;
+  });
+}
+
 export async function syncAllQuotes(): Promise<number> {
   const all = await db.all("offers");
-  const pending = all.filter((o) => quoteStatus(o) === "pending");
+  const pending = (await quotesInScope(all)).filter((o) => quoteStatus(o) === "pending");
   const byPart = new Map<string, Offer[]>();
   for (const o of pending) byPart.set(o.partId, [...(byPart.get(o.partId) ?? []), o]);
   let n = 0;
