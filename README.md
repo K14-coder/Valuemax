@@ -11,6 +11,26 @@ The agent's mailbox is read in Gmail or Outlook as usual; the app only shows wha
 
 **Live demo:** https://valuemax-five.vercel.app (team sign-in).
 
+## Presentation
+
+Our ETH Zurich *Building Agentic AI* presentation (December 2026): the problem, an example, the agent workflow, the business case, the implementation plan, KPIs and risks. [Open the PDF](docs/presentation.pdf).
+
+[![Title slide: valuemize Agent Studio, Design Products Cost Aware](docs/slides/slide-01.png)](docs/presentation.pdf)
+
+<details>
+<summary>All slides</summary>
+
+![Slide 2](docs/slides/slide-02.png)
+![Slide 3](docs/slides/slide-03.png)
+![Slide 4](docs/slides/slide-04.png)
+![Slide 5](docs/slides/slide-05.png)
+![Slide 6](docs/slides/slide-06.png)
+![Slide 7](docs/slides/slide-07.png)
+![Slide 8](docs/slides/slide-08.png)
+![Slide 9](docs/slides/slide-09.png)
+
+</details>
+
 ## Try it in five minutes
 
 1. **New parts** → **Request Quotes / Start Pricing Agent** for VM-4001. The run shows the parts loaded from valuemize, the suppliers found and the requests sent.
