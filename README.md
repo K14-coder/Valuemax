@@ -209,7 +209,7 @@ npm run build
 | Claude spend cap | CHF 5 per day (`CLAUDE_DAILY_BUDGET_CHF`), shown in the sidebar |
 | valuemize MCP | ETH sandbox, manual OAuth client "Valuemize Agentic Studio" (`VALUEMIZE_CLIENT_ID`, `VALUEMIZE_CLIENT_SECRET`); a team member clicks **Connect valuemize** on the dashboard once |
 | Recommendation e-mails | `AGENT_NOTIFY_EMAILS` |
-| Test MCP token (`MCP_TOKEN`) | Not set: the test MCP server at `/api/mcp` is open |
+| MCP token |  `/api/mcp`|
 
 
 
