@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { SMTPServer } from "smtp-server";
 import { simpleParser } from "mailparser";
 
-const OWN = "valuemax.test@gmail.com";
+const OWN = "agent-studio.test@gmail.com";
 Object.assign(process.env, {
   MAILBOX_ADDRESS: OWN,
   MAIL_PASSWORD: "app-password",
@@ -45,11 +45,11 @@ test("login links: only listed addresses, once, with an hourly limit", async () 
   const login = await import("../src/lib/login");
   assert.equal(authEnabled(), true, "the list plus a mailbox turns sign-in on");
 
-  assert.equal(await login.requestLoginLink("stranger@example.com", "https://valuemax.test"), false);
-  assert.equal(await login.requestLoginLink("not an address", "https://valuemax.test"), false);
+  assert.equal(await login.requestLoginLink("stranger@example.com", "https://agent-studio.test"), false);
+  assert.equal(await login.requestLoginLink("not an address", "https://agent-studio.test"), false);
   assert.equal(mails.length, 0, "nothing is sent to addresses that are not on the list");
 
-  assert.equal(await login.requestLoginLink(" SECOND@example.com ", "https://valuemax.test", "/quotes"), true);
+  assert.equal(await login.requestLoginLink(" SECOND@example.com ", "https://agent-studio.test", "/quotes"), true);
   assert.equal(mails.length, 1);
   assert.deepEqual(mails[0].to, ["second@example.com"]);
   const parsed = await simpleParser(mails[0].raw);
@@ -63,7 +63,7 @@ test("login links: only listed addresses, once, with an hourly limit", async () 
   assert.equal(await login.peekLoginLink("made-up-token"), null);
 
   // removing someone from the list invalidates their open links
-  assert.equal(await login.requestLoginLink("team@example.com", "https://valuemax.test", "//evil.example"), true);
+  assert.equal(await login.requestLoginLink("team@example.com", "https://agent-studio.test", "//evil.example"), true);
   const t2 = await tokenFrom(mails[1].raw);
   assert.equal((await login.peekLoginLink(t2))?.next, "/", "external redirects are dropped");
   process.env.AUTH_ALLOWED_EMAILS = "second@example.com";
@@ -71,15 +71,15 @@ test("login links: only listed addresses, once, with an hourly limit", async () 
   process.env.AUTH_ALLOWED_EMAILS = "team@example.com, second@example.com";
 
   // at most 5 links per address per hour (one already used above)
-  for (let i = 0; i < 4; i++) assert.equal(await login.requestLoginLink("second@example.com", "https://valuemax.test"), true);
-  assert.equal(await login.requestLoginLink("second@example.com", "https://valuemax.test"), false);
+  for (let i = 0; i < 4; i++) assert.equal(await login.requestLoginLink("second@example.com", "https://agent-studio.test"), true);
+  assert.equal(await login.requestLoginLink("second@example.com", "https://agent-studio.test"), false);
 });
 
 test("expired links do not work", async () => {
   const login = await import("../src/lib/login");
   const realNow = Date.now;
   try {
-    assert.equal(await login.requestLoginLink("team@example.com", "https://valuemax.test"), true);
+    assert.equal(await login.requestLoginLink("team@example.com", "https://agent-studio.test"), true);
     const token = await tokenFrom(mails[mails.length - 1].raw);
     Date.now = () => realNow() + 16 * 60_000;
     assert.equal(await login.consumeLoginLink(token), null);

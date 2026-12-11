@@ -3,7 +3,7 @@
 import { test, mock, before } from "node:test";
 import assert from "node:assert/strict";
 
-const OWN = "valuemax.test@gmail.com";
+const OWN = "agent-studio.test@gmail.com";
 process.env.MAILBOX_ADDRESS = OWN;
 process.env.MAIL_PASSWORD = "x";
 process.env.MAIL_PROVIDER = "gmail";
@@ -22,7 +22,7 @@ before(async () => {
       imapFetchRecent: async () => inbox,
       smtpSend: async (_c: unknown, m: { to: string; subject: string }) => {
         sent.push(m);
-        return `<valuemax-${sent.length}@gmail.com>`;
+        return `<agent-studio-${sent.length}@gmail.com>`;
       },
     },
   });
@@ -39,7 +39,7 @@ test("IMAP sync links the reply to its enquiry", async () => {
   assert.equal(sent[0].to, OWN);
   await db.put("outbox", { ...enquiry, status: "sent", delivery });
 
-  const base = { receivedAt: "2026-11-29T10:00:00.000Z", from: OWN, fromName: "Valuemax", body: "x" };
+  const base = { receivedAt: "2026-11-29T10:00:00.000Z", from: OWN, fromName: "Agent Studio", body: "x" };
   inbox = [
     { ...base, key: delivery.internetMessageId, messageId: delivery.internetMessageId, references: [], subject: "[TEST for …] VM-1090" },
     { ...base, key: "<reply@gmail.com>", messageId: "<reply@gmail.com>", references: [delivery.internetMessageId], subject: "RE: [TEST for …] VM-1090", body: "Unit price EUR 40" },

@@ -20,7 +20,7 @@ before(() => {
     const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
     if (url.includes("/oauth2/v2.0/token"))
       return json({ access_token: "access-2", refresh_token: "refresh-2", expires_in: 3600, scope: "Mail.Send" });
-    if (url.includes("/me?")) return json({ mail: null, userPrincipalName: OWN, displayName: "Valuemax" });
+    if (url.includes("/me?")) return json({ mail: null, userPrincipalName: OWN, displayName: "Agent Studio" });
     if (url.endsWith("/me/messages") && init?.method === "POST") {
       const b = JSON.parse(String(init.body));
       sent.push({ to: b.toRecipients[0].emailAddress.address, subject: b.subject, body: b.body.content });
@@ -59,10 +59,10 @@ test("connect, send in test mode, ignore our own copy, link the reply", async ()
   inboxMessages = [
     // our own test copy arriving in the inbox: must be skipped
     { id: "g1", subject: sent[0].subject, receivedDateTime: "2026-11-29T10:00:00Z", conversationId: delivery.conversationId,
-      internetMessageId: delivery.internetMessageId, from: { emailAddress: { address: OWN, name: "Valuemax" } }, body: { contentType: "text", content: "x" } },
+      internetMessageId: delivery.internetMessageId, from: { emailAddress: { address: OWN, name: "Agent Studio" } }, body: { contentType: "text", content: "x" } },
     // the reply in the same conversation: imported and linked to the enquiry
     { id: "g2", subject: "RE: " + sent[0].subject, receivedDateTime: "2026-11-29T11:00:00Z", conversationId: delivery.conversationId,
-      internetMessageId: "<reply@outlook.com>", from: { emailAddress: { address: OWN, name: "Valuemax" } }, body: { contentType: "text", content: "Unit price EUR 40" } },
+      internetMessageId: "<reply@outlook.com>", from: { emailAddress: { address: OWN, name: "Agent Studio" } }, body: { contentType: "text", content: "Unit price EUR 40" } },
     // unrelated new mail
     { id: "g3", subject: "Copper up 5 %", receivedDateTime: "2026-11-29T12:00:00Z", conversationId: "other",
       internetMessageId: "<n@x>", from: { emailAddress: { address: "news@metals.com", name: "Metals" } }, body: { contentType: "text", content: "copper +5 %" } },

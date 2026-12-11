@@ -1,4 +1,4 @@
-// Pure cost engine: the "calculation logic" of the mock valuemize system.
+// Pure cost engine: the "calculation logic" behind the offline demo data.
 // No I/O here so it can be unit-tested and reused by the agent and the MCP server.
 
 import type { DetectedChange, Material, Part, Variant } from "./types";

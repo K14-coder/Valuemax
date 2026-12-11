@@ -138,7 +138,7 @@ const handler = createMcpHandler(
       async (a) => json(await updatePartVariantPrice({ ...a, priceType: a.priceType as (typeof PRICE_TYPES)[number] })),
     );
   },
-  { serverInfo: { name: "valuemize-mock", version: "0.1.0" } },
+  { serverInfo: { name: "valuemize-agent-studio-test", version: "0.1.0" } },
 );
 
 async function guarded(req: Request) {

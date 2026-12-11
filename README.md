@@ -1,6 +1,8 @@
 # Valuemize Agent Studio
 
-A working prototype of **AI agents on the valuemize MCP** for cost engineering:
+**An AI agent that turns cost estimates into real supplier quotes.**
+
+A working prototype of AI agents for cost engineering, built on top of valuemize and connected to it through valuemize's MCP server (ETH Zürich, Building Agentic AI, December 2026). It does two jobs:
 
 1. **Pricing new parts.** Engineering adds new parts to product variants in valuemize. The pricing agent finds suppliers, e-mails each a request for quotation with an RFQ PDF, reads the quotes that come back (in the mail text or an attached PDF), compares them and writes the chosen price back to valuemize.
 2. **Watching prices.** For parts already in production, the agent reads price notices in its mailbox and checks market prices, maps every signal to the bills of materials, recalculates each variant and e-mails the team what it recommends.
@@ -33,9 +35,9 @@ Our ETH Zurich *Building Agentic AI* presentation (December 2026): the problem, 
 
 ## Try it in five minutes
 
-1. **New parts** → **Request Quotes / Start Pricing Agent** for VM-4001. The run shows the parts loaded from valuemize, the suppliers found and the requests sent.
+1. **New parts** → **Request Quotes / Start Pricing Agent** for a part. The run shows the parts read live from valuemize, the suppliers the agent found and the requests it sent.
 2. Back on **New parts** → **Simulate a supplier reply (PDF)** (test mode only). The supplier answers with a quotation PDF; the agent reads the price from it.
-3. **Supplier quotes** → **Details** shows the mail, the PDF text and what the agent extracted. **Sync** writes the price to valuemize (`update_part_variant_price`, price type "quote").
+3. **Supplier quotes** → **Details** shows the mail, the PDF text and what the agent extracted. **Sync** writes the price to valuemize (`set-node-cost`, then `calculate-project`).
 4. **Dashboard** → **Check market prices** → **Run check** for a product: the agent compares material prices, recalculates the variants and recommends actions.
 5. **Recommendations** → **Accept & send** sends the supplier enquiries the agent drafted, each with an RFQ PDF. Every recommendation also arrives by e-mail (`AGENT_NOTIFY_EMAILS`).
 
@@ -63,15 +65,27 @@ Our ETH Zurich *Building Agentic AI* presentation (December 2026): the problem, 
 
 Triggers: new mail in the agent mailbox (checked every 30 minutes, or **Check mailbox now**), **Request Quotes** for new parts, or **Check market prices** (Claude uses web search; without a key a simulated market feed is used).
 
-The control flow is plain code (`pipeline.ts`); Claude (`claude-opus-5-5`) is called inside individual steps with structured outputs. Without `ANTHROPIC_API_KEY` every step runs a deterministic rule-based fallback (`rules.ts`), so the whole app works offline. The banner at the top of the app shows which mode is active.
+## How the agent works
+
+The pricing agent, supplier research and the market check are **agent loops**: Claude (`claude-opus-5-5`) runs in the Anthropic SDK's tool runner with its own tools and decides itself what to search, which results to trust and when it is done (`src/lib/agent/llm.ts`).
+
+| Agent | Claude's tools | What it hands back |
+|---|---|---|
+| Pricing agent (`claudeNewPartSourcing`) | `web_search`, `draft_rfq` | up to 3 credible suppliers per part, each with a drafted request for quotation |
+| Supplier research (`claudeSupplierResearch`) | `web_search`, `draft_enquiry` | new suppliers and drafted enquiries for a critical part |
+| Market check (`claudeMarketCheck`) | `web_search`, `report_market_prices` | current material prices with sources |
+
+Reading a mail or PDF (Detect) and choosing what to recommend (Decide) are single Claude calls with structured outputs. Plain code (`pipeline.ts`) chains the steps, reads and writes valuemize over MCP, and is the only part that sends mail or writes prices, and only after a person's approval.
+
+Without `ANTHROPIC_API_KEY` every step runs a deterministic rule-based fallback (`rules.ts`), so the whole app also works offline. The banner at the top of the app shows which mode is active.
 
 ## Pricing new parts
 
-1. valuemize has new parts in product variants (in the demo data: the planned variants "HX-12 Smart Grid" and "BS-10 Commercial 30 kWh", parts VM-4001 to VM-4005 with only a target price).
-2. **New parts** lists them, loaded through `get_product_variants` and `get_parts_for_product_variant`.
+1. valuemize has new parts in product variants: parts that are bought but have no cost yet.
+2. **New parts** lists them, read live from valuemize over MCP (`list-projects`, `list-variants`, `get-bom`; see below). Without a valuemize connection the app uses its demo data instead (the planned variants "HX-12 Smart Grid" and "BS-10 Commercial 30 kWh", parts VM-4001 to VM-4005 with only a target price).
 3. **Request Quotes / Start Pricing Agent** (per part, or **Request Quotes for All Parts**) starts the pricing agent: it finds up to 3 suppliers per part (Claude with web search; without Claude, the known suppliers of that commodity) and e-mails each a request for quotation with an RFQ PDF (`RFQ-<part>-<id>.pdf`). The click is the approval, so the requests are sent right away; in test mode they go to the agent mailbox itself.
 4. The mailbox is checked every 30 minutes. A reply with a price, in the text or in an attached PDF, is recognised as a quote, matched to its part, listed under **Supplier quotes** and e-mailed to the team.
-5. With **Automatically Sync Quotes to Valuemize** on, a quote is written to valuemize at once if it is the lowest for its part so far; otherwise quotes wait for **Sync** or **Sync All Quotes** (the lowest pending quote per part, never replacing a lower price already synced). Syncing calls `update_part_variant_price` with price type "quote"; for a new part the quoting supplier becomes its supplier and the part counts as priced.
+5. With **Automatically Sync Quotes to Valuemize** on, a quote is written to valuemize at once if it is the lowest for its part so far; otherwise quotes wait for **Sync** or **Sync All Quotes** (the lowest pending quote per part, never replacing a lower price already synced). Syncing writes the quote to valuemize as a BUY cost (`set-node-cost`) and recalculates the project (`calculate-project`); for a new part the quoting supplier becomes its supplier and the part counts as priced. (On the demo data, syncing uses the demo's `update_part_variant_price`.)
 
 Planned variants are not in series production, so price notices don't count them in cost impacts.
 
@@ -86,14 +100,14 @@ After a price signal or market check the agent e-mails its recommendations, incl
 
 ## valuemize and the MCP
 
-valuemize is the system of record.
+valuemize is the system of record. The agent works on live valuemize data through valuemize's own MCP server.
 
-- **Real valuemize:** the app connects to the valuemize MCP server (`VALUEMIZE_MCP_URL`, default the ETH sandbox) over OAuth (authorization code flow with PKCE, scopes `mcp:read mcp:write`). Locally it registers itself as a client (dynamic client registration, no secret). The ETH sandbox allows that only for localhost, so the live site uses a manual OAuth client created in valuemize under Access Management → AI apps, with the redirect URL `https://valuemax-five.vercel.app/api/valuemize/callback` (`VALUEMIZE_CLIENT_ID`, `VALUEMIZE_CLIENT_SECRET` in Vercel). A team member clicks **Connect valuemize** on the dashboard once and approves access with their valuemize account; the agent then acts with that account's permissions. Tokens are stored encrypted and refreshed automatically (`src/lib/valuemize-mcp.ts`). `/api/valuemize/tools` lists the server's tools.
+- **Connection:** the app connects to the valuemize MCP server (`VALUEMIZE_MCP_URL`, default the ETH sandbox) over OAuth (authorization code flow with PKCE, scopes `mcp:read mcp:write`). Locally it registers itself as a client (dynamic client registration, no secret). The ETH sandbox allows that only for localhost, so the live site uses a manual OAuth client created in valuemize under Access Management → AI apps, with the redirect URL `https://valuemax-five.vercel.app/api/valuemize/callback` (`VALUEMIZE_CLIENT_ID`, `VALUEMIZE_CLIENT_SECRET` in Vercel). A team member clicks **Connect valuemize** on the dashboard once and approves access with their valuemize account; the agent then acts with that account's permissions. Tokens are stored encrypted and refreshed automatically (`src/lib/valuemize-mcp.ts`). `/api/valuemize/tools` lists the server's tools.
   - **New parts** come from `list-projects`, `list-variants` and `get-bom`: every part (a MATERIAL leaf that is bought or not decided yet) without a cost in its variants. They are mirrored into the agent's store with their variants (`src/lib/valuemize-sync.ts`), at most every 10 minutes or on **Reload from valuemize**. valuemize holds no sales volumes, so requests for quotation assume `VALUEMIZE_ANNUAL_UNITS` (default 1,000) per variant.
   - **Syncing a quote** writes a BUY cost with method `DetailedQuote` (calculation type `ActualCost`, supplier, price tier, lot size) with `set-node-cost`, creates the supplier with `create-supplier` if valuemize does not know it, and recalculates the project with `calculate-project`. A later quote updates the same cost.
-  - Only projects the connected account may edit can be written to; the Coffetto portfolio projects in the sandbox are read-only. The demo development project is "Coffetto Home Cappuccino 2027".
+  - Only projects the connected account may edit can be written to; the Coffetto portfolio projects in the sandbox are read-only. `VALUEMIZE_PROJECT_IDS` (optional) narrows the agent to some projects.
   - Market checks and price notices still work on the demo BOMs: the sandbox BOMs carry no material contents to map market prices to.
-- **Demo data:** until then the agent works on illustrative, made-up data (`src/lib/seed.ts`: two products, five variants in production plus two planned ones, 68 parts of which 5 are new, 20 suppliers; supplier addresses use reserved `.example` domains) behind a service layer (`src/lib/valuemize.ts`). The same functions are also exposed over MCP at `/api/mcp` for testing (`MCP_TOKEN` protects it).
+- **Offline demo data:** while no valuemize account is connected, the agent works on illustrative, made-up data (`src/lib/seed.ts`: two products, five variants in production plus two planned ones, 68 parts of which 5 are new, 20 suppliers; supplier addresses use reserved `.example` domains) behind a service layer (`src/lib/valuemize.ts`). For testing, the same functions are also served as a small MCP server at `/api/mcp` (protected by `MCP_TOKEN` when set).
 
 ## Project layout
 
@@ -102,7 +116,7 @@ src/
   app/                   Next.js pages (dashboard, new parts, quotes, recommendations, runs)
                          and server actions (actions.ts)
   app/api/valuemize/     connect to the real valuemize MCP (OAuth start, callback, tool list)
-  app/api/mcp/           built-in demo MCP server
+  app/api/mcp/           small test MCP server over the offline demo data
   app/api/auth/          optional team sign-in and Outlook mailbox connection
   app/api/mail/sync/     mailbox sync (GitHub Actions every 30 minutes, daily Vercel Cron)
   app/login/             sign-in page
@@ -113,7 +127,7 @@ src/
     agent/rules.ts       rule-based fallback for every step
     agent/schemas.ts     zod schemas for Claude's outputs
     costing.ts           cost engine (unit cost, margin, impact)
-    valuemize.ts         demo valuemize service layer
+    valuemize.ts         service layer over the offline demo data
     valuemize-mcp.ts     client for the real valuemize MCP (OAuth + Streamable HTTP)
     pdf.ts               RFQ PDFs out, PDF text in
     notify.ts            recommendation and quote e-mails to the team
@@ -134,8 +148,8 @@ tests/                   rules, cost engine, pricing, PDFs, sign-in and mailbox 
 Needs Node.js 20.9 or newer.
 
 ```bash
-git clone https://github.com/K14-coder/Valuemax.git
-cd Valuemax
+git clone https://github.com/K14-coder/valuemize-agent-studio.git
+cd valuemize-agent-studio
 npm install
 cp .env.example .env.local   # optionally add your own ANTHROPIC_API_KEY
 npm run dev                  # http://localhost:3000
@@ -155,13 +169,13 @@ npm run build
 
 - Work on a branch and open a pull request; run the checks above before asking for review.
 - Merging to `main` deploys to production automatically. If a build fails, the previous version stays live.
-- The Vercel project is on the Hobby plan. For a private repo, Vercel only deploys commits authored by the project owner, so pushes from other team members do not get preview URLs, and the owner should do the merge (a merge commit, not a squash, so the owner is the author). Moving the project to a Vercel Pro team lifts this.
+- The Vercel project is on the Hobby plan. The repo is public; if it is made private again, Vercel only deploys commits authored by the project owner, so pushes from other team members get no preview URLs and the owner should do the merge (a merge commit, not a squash, so the owner is the author).
 - Secrets (`ANTHROPIC_API_KEY`, `MAIL_PASSWORD`, `VALUEMIZE_CLIENT_SECRET`, `MS_CLIENT_SECRET`, `MCP_TOKEN`, `REDIS_URL` and the others in `.env.example`) live only in the Vercel project settings (and your own `.env.local`), never in the repo.
 
 ## Safety
 
 - Mail and web content are treated as untrusted data in every prompt; the Detect step has no tools.
-- The only tool that "writes" outward is `draft_enquiry`, which only creates drafts attached to a recommendation. They are sent only when a person accepts that recommendation, and only through the connected mailbox. Requests for quotation for new parts are sent when a person clicks **Request Quotes**.
+- Claude's own tools only draft (`draft_rfq`, `draft_enquiry`) or report (`report_market_prices`); none of them sends mail or writes to valuemize. Drafted enquiries are attached to a recommendation and sent only when a person accepts it, and only through the connected mailbox. Requests for quotation for new parts are sent when a person clicks **Request Quotes**.
 - The app only sends from `MAILBOX_ADDRESS` and only imports mail whose To or Cc is exactly that address (checked per message after the server search).
 - **Team sign-in** (on when `AUTH_ALLOWED_EMAILS` lists the team): a team member enters their address on the login page and gets a one-time link from the agent mailbox (valid 15 minutes; opening it shows a "Sign in" button, so mail scanners cannot use it up). Only listed addresses get mail, at most 5 links per hour each, and the page answers the same for any address. Removing someone from the list signs them out. Sessions last 14 days. The cookie is signed with `SESSION_SECRET`, or a key derived from `MAIL_PASSWORD` (changing it signs everyone out). Always reachable without signing in: the scheduled sync (`/api/mail/sync`; set `CRON_SECRET` to lock it) and the MCP endpoint (set `MCP_TOKEN`).
 - While test mode is on, approved enquiries can only ever reach the agent mailbox itself. Live sending also refuses anything that is not a valid address (e.g. "unknown").
@@ -170,15 +184,15 @@ npm run build
 - Recommendation e-mails go only to the addresses in `AGENT_NOTIFY_EMAILS` (at most 10).
 - Claude spend is capped per day (`CLAUDE_DAILY_BUDGET_CHF`, default CHF 5). Every response's usage is priced (tokens per model, including refusal fallbacks, plus web searches) and added to a daily counter; once the cap is reached, the agent switches to its rule-based steps until midnight Swiss time. One call in flight can overshoot slightly, so also set a monthly spend limit for the workspace in the Claude Console as a hard ceiling.
 - Price changes from signals are recorded as scenarios; only syncing a supplier quote writes a price to valuemize.
-- Without team sign-in, anyone with the link can trigger Claude runs; the daily spend cap limits what that can cost. `MCP_TOKEN` protects the demo MCP endpoint, which neither optional gate covers.
+- Without team sign-in, anyone with the link can trigger Claude runs; the daily spend cap limits what that can cost. `MCP_TOKEN` protects the test MCP server at `/api/mcp`, which neither optional gate covers.
 
 ## Known limitations
 
-- The Claude path has not been run end to end yet; until `ANTHROPIC_API_KEY` is set, the live demo uses the rule-based fallback.
 - The free Redis plan has no persistence: if the database restarts, the app reseeds the demo data.
 - Several runs flagging the same part can create duplicate "get new quotes" recommendations.
-- The mailbox is checked every 30 minutes by a GitHub Actions job (`.github/workflows/mail-sync.yml`; GitHub may start it 10-20 minutes late), plus Vercel's daily cron and **Check mailbox now**. New mail is then analysed by the agent automatically, one mail at a time; each mail once (a failed run is not retried; use **Run agent again** on the run page). Enquiries still need a person's approval. The job uses about 1,500 of GitHub's 2,000 free Actions minutes per month for private repos.
-- The demo parts and suppliers are made up, so real supplier mail will rarely match a part number until the agent works on real valuemize data.
+- The mailbox is checked every 30 minutes by a GitHub Actions job (`.github/workflows/mail-sync.yml`; GitHub may start it 10-20 minutes late), plus Vercel's daily cron and **Check mailbox now**. New mail is then analysed by the agent automatically, one mail at a time; each mail once (a failed run is not retried; use **Run agent again** on the run page). Enquiries still need a person's approval. The repo is public, so the job's Actions minutes are free.
+- Suppliers that do not reply are not reminded yet.
+- On the offline demo data the parts and suppliers are made up, so real supplier mail rarely matches them.
 - In rule-based mode, enquiry text says "announced price change" even when the trigger was a market check.
 
 ## Current deployment
@@ -195,7 +209,7 @@ npm run build
 | Claude spend cap | CHF 5 per day (`CLAUDE_DAILY_BUDGET_CHF`), shown in the sidebar |
 | valuemize MCP | ETH sandbox, manual OAuth client "Valuemize Agentic Studio" (`VALUEMIZE_CLIENT_ID`, `VALUEMIZE_CLIENT_SECRET`); a team member clicks **Connect valuemize** on the dashboard once |
 | Recommendation e-mails | `AGENT_NOTIFY_EMAILS` |
-| Demo MCP token (`MCP_TOKEN`) | Not set yet: `/api/mcp` is open |
+| Test MCP token (`MCP_TOKEN`) | Not set: the test MCP server at `/api/mcp` is open |
 
 
 

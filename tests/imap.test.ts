@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { SMTPServer } from "smtp-server";
 import { simpleParser } from "mailparser";
 
-const OWN = "valuemax.test@gmail.com";
+const OWN = "agent-studio.test@gmail.com";
 process.env.MAILBOX_ADDRESS = OWN;
 process.env.MAIL_PASSWORD = "app-password-for-tests";
 process.env.MAIL_PROVIDER = "gmail"; // Gmail files sent mail itself, so no IMAP copy is attempted
@@ -16,10 +16,10 @@ delete process.env.KV_REST_API_URL;
 const raw = (headers: Record<string, string>, body = "Hello") =>
   Buffer.from(Object.entries(headers).map(([k, v]) => `${k}: ${v}`).join("\r\n") + "\r\n\r\n" + body + "\r\n");
 
-test("only mail addressed exactly to the Valuemax address is imported", async () => {
+test("only mail addressed exactly to the agent address is imported", async () => {
   const { parseInboxMessage } = await import("../src/lib/mail/imap");
   const base = { From: "Supplier <sales@kupfer.de>", Subject: "Offer", Date: "Sun, 29 Nov 2026 10:00:00 +0100", "Message-ID": "<a1@kupfer.de>" };
-  const direct = await parseInboxMessage(raw({ ...base, To: `Valuemax <${OWN}>` }, "Unit price EUR 40"), OWN, 1, null);
+  const direct = await parseInboxMessage(raw({ ...base, To: `Agent Studio <${OWN}>` }, "Unit price EUR 40"), OWN, 1, null);
   assert.equal(direct?.from, "sales@kupfer.de");
   assert.equal(direct?.body.trim(), "Unit price EUR 40");
   assert.ok(await parseInboxMessage(raw({ ...base, To: "someone@else.com", Cc: OWN.toUpperCase() }), OWN, 2, null), "Cc counts, case-insensitive");
@@ -27,10 +27,10 @@ test("only mail addressed exactly to the Valuemax address is imported", async ()
   assert.equal(await parseInboxMessage(raw({ ...base, To: `x${OWN}` }), OWN, 3, null), null);
   assert.equal(await parseInboxMessage(raw({ ...base, To: "other@gmail.com" }), OWN, 4, null), null);
   const reply = await parseInboxMessage(
-    raw({ ...base, To: OWN, "In-Reply-To": "<valuemax-abc@gmail.com>", References: "<root@x> <valuemax-abc@gmail.com>" }),
+    raw({ ...base, To: OWN, "In-Reply-To": "<agent-studio-abc@gmail.com>", References: "<root@x> <agent-studio-abc@gmail.com>" }),
     OWN, 5, null,
   );
-  assert.deepEqual(new Set(reply?.references), new Set(["<valuemax-abc@gmail.com>", "<root@x>"]));
+  assert.deepEqual(new Set(reply?.references), new Set(["<agent-studio-abc@gmail.com>", "<root@x>"]));
 });
 
 test("a half-configured mailbox explains what is missing", async () => {
@@ -70,7 +70,7 @@ const server = new SMTPServer({
 });
 after(() => server.close());
 
-test("test mode sends from and to the Valuemax address only, and the reply is matched", async () => {
+test("test mode sends from and to the agent address only, and the reply is matched", async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = (server.server.address() as { port: number }).port;
   process.env.MAIL_SMTP_HOST = "127.0.0.1";
