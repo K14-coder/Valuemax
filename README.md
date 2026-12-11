@@ -202,7 +202,7 @@ npm run build
 | Hosting | Vercel project `valuemax`, deploys automatically from `main` |
 | Storage | Redis (free plan), connected |
 | Team sign-in | On: e-mail login links for the addresses in `AUTH_ALLOWED_EMAILS` (ask the owner to be added) |
-| Mailbox | valuemax2026@gmail.com over IMAP/SMTP, test mode (enquiries only reach the mailbox itself) |
+| Mailbox | Team Gmail account (address in `MAILBOX_ADDRESS`, ask the owner) over IMAP/SMTP, test mode (enquiries only reach the mailbox itself) |
 | Mail sync | Every 30 minutes (GitHub Actions) plus daily (Vercel Cron); `/api/mail/sync` requires `CRON_SECRET`, set in both Vercel and the GitHub repo secrets |
 | Password (`APP_PASSWORD`) | Off |
 | Claude key | Set in Vercel as `ANTRHOPIC_API_KEY` (this spelling is accepted alongside `ANTHROPIC_API_KEY`) |
